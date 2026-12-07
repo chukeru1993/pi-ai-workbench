@@ -36,7 +36,8 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        # better-sqlite3 ships win32-x64 prebuilds; avoid node-gyp (no C++ workload on the runner).
+        run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Build
         run: pnpm build
