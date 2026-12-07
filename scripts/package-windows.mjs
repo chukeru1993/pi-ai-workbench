@@ -1,0 +1,438 @@
+#!/usr/bin/env node
+/**
+ * Build a portable Windows x64 offline package.
+ *
+ * Layout:
+ *   release/win-x64/
+ *     node/                 Node.js win-x64 runtime
+ *     app/                  server + web + resources + empty data
+ *     start-all.bat ...
+ *
+ * Usage: node scripts/package-windows.mjs [--smoke]
+ * Requires: pnpm install + pnpm build already succeeded.
+ */
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, dirname, join, resolve, sep } from "node:path";
+import { spawn, spawnSync } from "node:child_process";
+import { createConnection } from "node:net";
+import { fileURLToPath } from "node:url";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const releaseDir = join(root, "release");
+const stageDir = join(releaseDir, "win-x64");
+const appDir = join(stageDir, "app");
+const serverWorkspace = join(releaseDir, "server-workspace");
+const webRuntimeDir = join(releaseDir, "web-runtime");
+const nodeCacheDir = join(releaseDir, "cache");
+const nodeZip = join(nodeCacheDir, "node-v22.19.0-win-x64.zip");
+const nodeExtractDir = join(releaseDir, "node-extract");
+const zipFile = join(releaseDir, "pi-ai-workbench-win-x64.zip");
+const NODE_VERSION = "v22.19.0";
+const NODE_DIR_NAME = `node-${NODE_VERSION}-win-x64`;
+const isWindows = process.platform === "win32";
+
+const SOURCE_SKIP = new Set([
+  "node_modules",
+  ".next",
+  ".next-dev",
+  "data",
+  "release",
+  ".git",
+  ".workbuddy",
+  ".screenshots",
+  ".DS_Store",
+  ".env",
+  ".env.local",
+  "0005基础信息维护子系统_export",
+  "0205门诊医生工作站子系统_export",
+]);
+
+// Frontend-only packages that are not needed by the Fastify server runtime.
+const WEB_ONLY_PACKAGES = [
+  "next",
+  "@next",
+  "react",
+  "react-dom",
+  "lucide-react",
+  "@radix-ui",
+  "@tanstack",
+  "react-markdown",
+  "remark-gfm",
+  "sonner",
+  "class-variance-authority",
+  "clsx",
+  "tailwind-merge",
+  "styled-jsx",
+  "caniuse-lite",
+  "postcss",
+  "typescript",
+  "sharp",
+  "@img",
+];
+
+function log(message) {
+  console.log(`[package] ${message}`);
+}
+
+function run(command, args, cwd = root) {
+  log(`$ ${command} ${args.join(" ")}`);
+  const result = spawnSync(command, args, {
+    cwd,
+    stdio: "inherit",
+    shell: isWindows,
+    env: process.env,
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(`${command} exited with ${result.status}`);
+}
+
+function resetDir(dir) {
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+}
+
+function copySource(src, dest) {
+  cpSync(src, dest, {
+    recursive: true,
+    filter: (source) => !SOURCE_SKIP.has(basename(source)),
+  });
+}
+
+function removeJunkFiles(dir) {
+  if (!existsSync(dir)) return;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.name === ".DS_Store" || entry.name === "Thumbs.db" || entry.name === "desktop.ini") {
+      rmSync(path, { force: true });
+      continue;
+    }
+    if (entry.isDirectory() && !entry.isSymbolicLink()) removeJunkFiles(path);
+  }
+}
+
+function removeBinDirs(dir) {
+  if (!existsSync(dir)) return;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isSymbolicLink()) continue;
+    if (!entry.isDirectory()) continue;
+    if (entry.name === ".bin") rmSync(path, { recursive: true, force: true });
+    else removeBinDirs(path);
+  }
+}
+
+function collectSymlinks(dir, found = []) {
+  if (!existsSync(dir)) return found;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    const stat = lstatSync(path);
+    if (stat.isSymbolicLink()) {
+      found.push(path);
+      continue;
+    }
+    if (stat.isDirectory()) collectSymlinks(path, found);
+  }
+  return found;
+}
+
+function assertPosition(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+async function downloadNodeRuntime() {
+  if (!existsSync(nodeZip)) {
+    mkdirSync(nodeCacheDir, { recursive: true });
+    const url = `https://nodejs.org/dist/${NODE_VERSION}/${NODE_DIR_NAME}.zip`;
+    log(`downloading ${url}`);
+    const response = await fetch(url);
+    assertPosition(response.ok, `download failed: ${response.status} ${response.statusText}`);
+    writeFileSync(nodeZip, Buffer.from(await response.arrayBuffer()));
+  }
+  resetDir(nodeExtractDir);
+  if (isWindows) {
+    run("tar.exe", ["-xf", nodeZip, "-C", nodeExtractDir]);
+  } else {
+    run("unzip", ["-q", nodeZip, "-d", nodeExtractDir]);
+  }
+  const extracted = join(nodeExtractDir, NODE_DIR_NAME);
+  assertPosition(existsSync(join(extracted, "node.exe")), `Node runtime missing: ${extracted}`);
+  cpSync(extracted, join(stageDir, "node"), { recursive: true });
+}
+
+function prepareServerDependencies() {
+  log("installing production dependencies (hoisted, server only)");
+  resetDir(serverWorkspace);
+  for (const file of ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.base.json"]) {
+    cpSync(join(root, file), join(serverWorkspace, file));
+  }
+  mkdirSync(join(serverWorkspace, "apps"), { recursive: true });
+  copySource(join(root, "apps/server"), join(serverWorkspace, "apps/server"));
+  mkdirSync(join(serverWorkspace, "apps/web"), { recursive: true });
+  cpSync(join(root, "apps/web/package.json"), join(serverWorkspace, "apps/web/package.json"));
+  mkdirSync(join(serverWorkspace, "packages"), { recursive: true });
+  for (const entry of readdirSync(join(root, "packages"), { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    copySource(join(root, "packages", entry.name), join(serverWorkspace, "packages", entry.name));
+  }
+  writeFileSync(join(serverWorkspace, ".npmrc"), "node-linker=hoisted\n");
+  run("pnpm", ["install", "--prod", "--ignore-scripts", "--frozen-lockfile"], serverWorkspace);
+
+  const modules = join(serverWorkspace, "node_modules");
+  for (const name of WEB_ONLY_PACKAGES) {
+    rmSync(join(modules, name), { recursive: true, force: true });
+  }
+  removeBinDirs(modules);
+
+  const links = collectSymlinks(modules);
+  assertPosition(links.length === 0, `server node_modules still has symlinks:\n${links.slice(0, 10).join("\n")}`);
+
+  log("copying server runtime");
+  cpSync(modules, join(appDir, "node_modules"), { recursive: true });
+  for (const name of ["shared", "database", "extensions", "agent-runtime"]) {
+    const source = join(root, "packages", name);
+    const dest = join(appDir, "node_modules", "@workbench", name);
+    mkdirSync(dest, { recursive: true });
+    cpSync(source, dest, {
+      recursive: true,
+      filter: (path) => !["node_modules", ".DS_Store"].includes(basename(path)),
+    });
+  }
+  mkdirSync(join(appDir, "apps/server"), { recursive: true });
+  cpSync(join(root, "apps/server/dist"), join(appDir, "apps/server/dist"), { recursive: true });
+  cpSync(join(root, "apps/server/package.json"), join(appDir, "apps/server/package.json"));
+}
+
+function prepareWeb() {
+  const standalone = join(root, "apps/web/.next/standalone/apps/web");
+  assertPosition(
+    existsSync(join(standalone, "server.js")),
+    "Next standalone build missing. Run `pnpm --filter @workbench/web build` first.",
+  );
+
+  log("copying Next standalone");
+  mkdirSync(join(appDir, "apps/web"), { recursive: true });
+  cpSync(standalone, join(appDir, "apps/web"), {
+    recursive: true,
+    filter: (path) => basename(path) !== "node_modules",
+  });
+  cpSync(join(root, "apps/web/.next/static"), join(appDir, "apps/web/.next/static"), { recursive: true });
+  if (existsSync(join(root, "apps/web/public"))) {
+    cpSync(join(root, "apps/web/public"), join(appDir, "apps/web/public"), { recursive: true });
+  }
+
+  log("installing flat web runtime dependencies");
+  resetDir(webRuntimeDir);
+  const webPackage = JSON.parse(readFileSync(join(root, "apps/web/package.json"), "utf8"));
+  const dependencies = { ...webPackage.dependencies };
+  delete dependencies["@workbench/shared"];
+  writeFileSync(
+    join(webRuntimeDir, "package.json"),
+    JSON.stringify(
+      { name: "pi-ai-workbench-web-runtime", private: true, type: "module", dependencies },
+      null,
+      2,
+    ),
+  );
+  run("npm", ["install", "--omit=dev", "--omit=optional", "--ignore-scripts", "--no-audit", "--no-fund"], webRuntimeDir);
+  cpSync(join(webRuntimeDir, "node_modules"), join(appDir, "apps/web/node_modules"), { recursive: true });
+  removeBinDirs(join(appDir, "apps/web/node_modules"));
+}
+
+function prepareAppAssets() {
+  log("copying resources and launchers");
+  mkdirSync(join(appDir, "resources"), { recursive: true });
+  cpSync(join(root, "resources/skills"), join(appDir, "resources/skills"), {
+    recursive: true,
+    filter: (source) =>
+      !source.split(sep).join("/").includes("/resources/skills/sql-generator") &&
+      basename(source) !== ".DS_Store",
+  });
+  cpSync(join(root, "resources/extensions"), join(appDir, "resources/extensions"), {
+    recursive: true,
+    filter: (source) => basename(source) !== ".DS_Store",
+  });
+  cpSync(join(root, ".env.example"), join(appDir, ".env.example"));
+  mkdirSync(join(appDir, "data"), { recursive: true });
+  writeFileSync(join(appDir, "data", ".keep"), "");
+
+  for (const file of ["start-server.bat", "start-web.bat", "start-all.bat", "stop-all.bat", "README-Windows.md"]) {
+    cpSync(join(root, "scripts/windows", file), join(stageDir, file));
+  }
+}
+
+function assertPackageShape() {
+  assertPosition(existsSync(join(appDir, "apps/server/dist/index.js")), "server dist missing");
+  assertPosition(existsSync(join(appDir, "apps/web/server.js")), "web server missing");
+  assertPosition(existsSync(join(appDir, "node_modules/@workbench/agent-runtime/dist/index.js")), "workspace packages missing");
+  assertPosition(existsSync(join(stageDir, "node/node.exe")), "Node runtime missing");
+  assertPosition(!existsSync(join(appDir, ".env")), "app/.env must not be packaged");
+  assertPosition(
+    !existsSync(join(appDir, "resources/skills/sql-generator")),
+    "sql-generator must not be packaged; copy it separately",
+  );
+  const dataEntries = readdirSync(join(appDir, "data"));
+  assertPosition(
+    dataEntries.every((entry) => entry === ".keep"),
+    `app/data must be empty, found: ${dataEntries.join(", ")}`,
+  );
+}
+
+async function waitFor(url, label) {
+  const deadline = Date.now() + 60_000;
+  let lastError = "unknown";
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(url);
+      if (response.ok) return response;
+      lastError = `HTTP ${response.status}`;
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error);
+    }
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 1000));
+  }
+  throw new Error(`timeout waiting for ${label} (${url}): ${lastError}`);
+}
+
+function stopProcess(child) {
+  if (!child || child.exitCode !== null) return;
+  if (isWindows) {
+    spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+  } else {
+    child.kill("SIGTERM");
+  }
+}
+
+function portOpen(port) {
+  return new Promise((resolvePromise) => {
+    const socket = createConnection({ host: "127.0.0.1", port });
+    socket.setTimeout(1000);
+    socket.once("connect", () => {
+      socket.destroy();
+      resolvePromise(true);
+    });
+    socket.once("timeout", () => {
+      socket.destroy();
+      resolvePromise(false);
+    });
+    socket.once("error", () => resolvePromise(false));
+  });
+}
+
+async function assertSmokePortsFree() {
+  for (const [port, label] of [
+    [3001, "backend"],
+    [3000, "web"],
+  ]) {
+    if (await portOpen(port)) {
+      throw new Error(`port ${port} (${label}) is already in use; stop the dev server before running --smoke`);
+    }
+  }
+}
+
+async function smokeTest() {
+  await assertSmokePortsFree();
+  log("smoke test: starting packaged server and web");
+  const smokeData = join(releaseDir, "smoke-data");
+  rmSync(smokeData, { recursive: true, force: true });
+  const server = spawn(process.execPath, ["apps/server/dist/index.js"], {
+    cwd: appDir,
+    env: {
+      ...process.env,
+      HOST: "127.0.0.1",
+      PORT: "3001",
+      WORKBENCH_DATA_ROOT: smokeData,
+      WORKBENCH_DEV_AUTH: "false",
+      WORKBENCH_ADMIN_USERNAME: "admin",
+      WORKBENCH_ADMIN_PASSWORD: "SmokeTest-2026",
+      WORKBENCH_MODEL_PROVIDER: process.env.WORKBENCH_MODEL_PROVIDER ?? "deepseek",
+      WORKBENCH_MODEL_ID: process.env.WORKBENCH_MODEL_ID ?? "deepseek-flash",
+    },
+    stdio: "inherit",
+  });
+  try {
+    await waitFor("http://127.0.0.1:3001/api/health", "backend health");
+    const login = await fetch("http://127.0.0.1:3001/api/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username: "admin", password: "SmokeTest-2026" }),
+    });
+    assertPosition(login.status === 200, `admin login failed: ${login.status} ${await login.text()}`);
+    const setCookie = login.headers.getSetCookie?.()[0] ?? login.headers.get("set-cookie");
+    assertPosition(Boolean(setCookie), "login did not return Set-Cookie");
+    const cookie = setCookie.split(";")[0];
+    const created = await fetch("http://127.0.0.1:3001/api/workspaces/team/sessions", {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ name: "windows-smoke" }),
+    });
+    assertPosition(created.status === 201, `session create failed: ${created.status} ${await created.text()}`);
+    log("smoke test: backend + SQLite + Pi session OK");
+
+    const web = spawn(process.execPath, ["server.js"], {
+      cwd: join(appDir, "apps/web"),
+      env: { ...process.env, NODE_ENV: "production", PORT: "3000", HOSTNAME: "127.0.0.1" },
+      stdio: "inherit",
+    });
+    try {
+      await waitFor("http://127.0.0.1:3000/login", "web login page");
+      const health = await fetch("http://127.0.0.1:3000/api/health");
+      assertPosition(health.ok, `web -> api proxy failed: ${health.status}`);
+      log("smoke test: web + /api proxy OK");
+    } finally {
+      stopProcess(web);
+    }
+  } finally {
+    stopProcess(server);
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 1000));
+    rmSync(smokeData, { recursive: true, force: true });
+  }
+}
+
+function zipPackage() {
+  rmSync(zipFile, { force: true });
+  log("creating zip");
+  if (isWindows) {
+    run("tar.exe", ["-a", "-c", "-f", zipFile, "-C", stageDir, "."]);
+  } else {
+    run("zip", ["-r", "-q", "-X", zipFile, "."], stageDir);
+  }
+  const size = statSync(zipFile).size;
+  log(`done: ${zipFile} (${(size / 1024 / 1024).toFixed(1)} MB)`);
+}
+
+async function main() {
+  log(`root: ${root}`);
+  rmSync(stageDir, { recursive: true, force: true });
+  mkdirSync(appDir, { recursive: true });
+
+  prepareServerDependencies();
+  prepareWeb();
+  prepareAppAssets();
+  await downloadNodeRuntime();
+
+  removeJunkFiles(stageDir);
+  const links = collectSymlinks(stageDir);
+  assertPosition(links.length === 0, `package contains symlinks:\n${links.slice(0, 10).join("\n")}`);
+  assertPackageShape();
+
+  if (process.argv.includes("--smoke")) {
+    await smokeTest();
+  }
+
+  zipPackage();
+}
+
+main().catch((error) => {
+  console.error("[package] failed:", error);
+  process.exit(1);
+});

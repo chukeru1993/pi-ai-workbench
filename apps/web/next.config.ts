@@ -1,7 +1,12 @@
+import { resolve } from "node:path";
 import type { NextConfig } from "next";
 
 const config: NextConfig = {
   reactStrictMode: true,
+  // Offline deployment: emit a self-contained server bundle under .next/standalone.
+  // The build script runs with cwd=apps/web, so the tracing root is the monorepo root.
+  output: "standalone",
+  outputFileTracingRoot: resolve(process.cwd(), "../.."),
   // Isolate the dev server's output from production builds (see scripts/next-env.mjs).
   distDir: process.env.WORKBENCH_NEXT_DIST_DIR ?? ".next",
   // Disable webpack's persistent filesystem cache: WorkBuddy's sandbox shim
