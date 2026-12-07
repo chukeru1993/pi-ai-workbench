@@ -93,6 +93,19 @@ pnpm test             # 全量测试（事件映射 / 真实 SDK 链路 / 数据
 pnpm build            # 构建
 ```
 
+## 版本管理
+
+当前版本：`0.0.1`（见根目录 `package.json` 与 `CHANGELOG.md`）。升级流程：
+
+```bash
+pnpm version:bump 0.0.2   # 同步更新 apps/* 与 packages/* 的 package.json
+# 编辑 CHANGELOG.md
+git add -A && git commit -m "chore: release 0.0.2"
+git tag v0.0.2 && git push origin v0.0.2
+```
+
+界面左上角、后端 `GET /api/health` 的 `version` 字段、Windows 包文件名和包内 `VERSION` 文件都会使用该版本号。
+
 ## 文档
 
 | 文档 | 内容 |

@@ -1,8 +1,19 @@
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { NextConfig } from "next";
 
+const packageVersion = (() => {
+  try {
+    return (JSON.parse(readFileSync(resolve(process.cwd(), "package.json"), "utf8")) as { version?: string })
+      .version ?? "0.0.0";
+  } catch {
+    return "0.0.0";
+  }
+})();
+
 const config: NextConfig = {
   reactStrictMode: true,
+  env: { NEXT_PUBLIC_APP_VERSION: packageVersion },
   // Offline deployment: emit a self-contained server bundle under .next/standalone.
   // The build script runs with cwd=apps/web, so the tracing root is the monorepo root.
   output: "standalone",

@@ -46,6 +46,7 @@ describe("Capability cards (M2)", () => {
     const config = {
       ...loadConfig(),
       devAuth: false,
+      dataRoot: dir,
       model: { provider: "deepseek", modelId: "deepseek-flash" },
       dbFile: join(dir, "test.db"),
       sessionRoot: join(dir, "sessions"),

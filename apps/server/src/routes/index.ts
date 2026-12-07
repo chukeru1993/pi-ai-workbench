@@ -11,6 +11,7 @@ import type { ServerConfig } from "../config.ts";
 import { EventBus } from "../event-bus.ts";
 import type { ExtensionManager } from "../extension-manager.ts";
 import { resolveStoredPath, toStoredPath } from "../storage-paths.ts";
+import { APP_VERSION } from "../version.ts";
 
 export interface RouteDeps {
   server: FastifyInstance;
@@ -113,6 +114,7 @@ export function registerRoutes({ server, config, database, runtime, eventBus, ex
 
   server.get("/api/health", async () => ({
     ok: true,
+    version: APP_VERSION,
     workspaceMode: config.devAuth ? "dev-single-user" : "production",
     tools: stage1Tools.map((tool) => tool.name),
   }));

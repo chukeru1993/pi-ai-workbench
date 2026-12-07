@@ -48,6 +48,9 @@ export function AppShell({
               <Blocks className="size-4" />
             </span>
             <span className="hidden sm:inline">团队工作台</span>
+            <span className="hidden text-[10px] font-normal text-muted-foreground sm:inline">
+              v{process.env.NEXT_PUBLIC_APP_VERSION}
+            </span>
           </Link>
 
           <nav className="flex items-center gap-1">

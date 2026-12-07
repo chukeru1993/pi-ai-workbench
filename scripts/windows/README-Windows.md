@@ -1,6 +1,6 @@
 # Pi AI Workbench — Windows 离线部署
 
-本包只适用于 **Windows x64**，已内置 Node 运行时、生产依赖和构建产物，目标机不需要安装 Node、npm 或 Docker。
+本包只适用于 **Windows x64**，已内置 Node 运行时、生产依赖和构建产物，目标机不需要安装 Node、npm 或 Docker。版本号见根目录 `VERSION` 文件，界面左上角也会显示，后端 `/api/health` 返回 `version` 字段。
 
 ## 1. 解压
 
@@ -63,6 +63,7 @@ http://服务器IP:3000
 - `sessions\`：会话 JSONL
 - `uploads\`：上传附件
 - `workspaces\`：Agent 工作目录
+- `logs\workbench-YYYY-MM-DD.log`：后端文件日志（JSON 行格式，包含请求与错误）
 
 备份时请停止服务，或使用 `sqlite3 .backup`，不要只拷贝运行中的 `.db`。详见仓库 `docs\数据存储清单.md`。
 
@@ -83,10 +84,37 @@ app\resources\skills\sql-generator\
 
 否则该能力发布/使用时可能提示 Skill 不存在。
 
-## 6. 防火墙与网络
+## 6. 其他成员访问 / 防火墙
 
-- 入站：只需放行 **3000/tcp**（建议只允许办公网段）。
-- 后端 3001 仅本机访问，不要对外放行。
+Web 默认监听 `0.0.0.0:3000`（`start-web.bat` 里的 `HOSTNAME` 和 `PORT`）。其他成员访问：
+
+```text
+http://服务器IP:3000
+```
+
+如果本机可以访问、其他机器不行，通常是 Windows 防火墙未放行。以管理员身份运行：
+
+```text
+open-firewall.bat 3000
+```
+
+或手动执行：
+
+```powershell
+netsh advfirewall firewall add rule name="Pi Workbench Web 3000" dir=in action=allow protocol=TCP localport=3000
+```
+
+排查监听地址：
+
+```powershell
+netstat -ano | findstr :3000
+```
+
+- `0.0.0.0:3000`：监听所有网卡，正常；检查防火墙/网段。
+- `127.0.0.1:3000`：只监听本机，确认是通过 `start-web.bat` 启动，且设置了 `HOSTNAME=0.0.0.0`。
+
+如果 3000 端口被系统保留或占用，可以编辑 `start-web.bat` 改用 8080，并用 `open-firewall.bat 8080` 放行。后端 3001 仅本机访问，不要对外放行。
+
 - 出站：模型调用需要访问 `api.deepseek.com:443`；若使用内网模型网关，可在 `models.json` 中改 `baseUrl`。
 
 ## 7. 停止
@@ -105,5 +133,6 @@ stop-all.bat
 
 1. 停止服务；
 2. 备份 `app\data\`；
-3. 用新包覆盖 `node\`、`app\`（保留 `app\data\` 和 `app\.env`）；
-4. 启动服务，后端会自动补齐数据库结构。
+3. 用新包覆盖 `node\`、`app\` 和启动脚本（保留 `app\data\` 和 `app\.env`）；
+4. 启动服务，后端会自动补齐数据库结构；
+5. 版本号见新包根目录 `VERSION`，界面左上角和 `/api/health` 也会显示。

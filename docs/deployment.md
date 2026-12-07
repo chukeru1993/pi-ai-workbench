@@ -47,6 +47,32 @@
 
 **从旧环境迁移数据**：停止旧服务后，把整个 `data/` 目录（`workbench.db` + `sessions/` + `uploads/` + `workspaces/`）复制到新服务器的数据根目录，再启动新服务即可。数据库中的路径是相对 `WORKBENCH_DATA_ROOT` 存储的；旧版本留下的绝对路径会在启动时自动规范化，无需手工改写。
 
+## 版本管理
+
+- 当前版本从 `0.0.1` 开始，版本号以根目录与各 `apps/*`、`packages/*` 的 `package.json` 为准。
+- 升级版本：`pnpm version:bump 0.0.2`，然后在 `CHANGELOG.md` 记录变更，提交并打 tag（`git tag v0.0.2 && git push origin v0.0.2`）；`v*` tag 会触发 Windows 打包。
+- 界面左上角显示版本；后端 `GET /api/health` 返回 `version` 字段；Windows 包文件名和包内 `VERSION` 文件也带版本号。
+
+## 文件日志
+
+后端同时输出到控制台和文件：
+
+```text
+<WORKBENCH_DATA_ROOT>/logs/workbench-YYYY-MM-DD.log
+```
+
+JSON 行格式，包含请求、启动与错误；不记录请求体。日志级别用 `WORKBENCH_LOG_LEVEL`（默认 `info`）。长期运行需自行清理旧日志。
+
+## 局域网访问
+
+Web 监听 `0.0.0.0:<端口>`，成员通过 `http://服务器IP:端口` 访问。若本机可访问、其他机器不行，优先检查 Windows 防火墙：
+
+```powershell
+netsh advfirewall firewall add rule name="Pi Workbench Web 3000" dir=in action=allow protocol=TCP localport=3000
+```
+
+Windows 包内提供 `open-firewall.bat`，以管理员身份运行并传入端口即可。后端 3001 只监听本机，不要对外放行。
+
 ## 生产前检查
 
 - **认证**：已实现用户名密码 + HttpOnly Cookie + 服务端 session，管理员/成员两级角色；必须 `WORKBENCH_DEV_AUTH=false`，且不要暴露公网。

@@ -36,7 +36,8 @@ const webRuntimeDir = join(releaseDir, "web-runtime");
 const nodeCacheDir = join(releaseDir, "cache");
 const nodeZip = join(nodeCacheDir, "node-v22.19.0-win-x64.zip");
 const nodeExtractDir = join(releaseDir, "node-extract");
-const zipFile = join(releaseDir, "pi-ai-workbench-win-x64.zip");
+const appVersion = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version ?? "0.0.0";
+const zipFile = join(releaseDir, `pi-ai-workbench-win-x64-${appVersion}.zip`);
 const NODE_VERSION = "v22.19.0";
 const NODE_DIR_NAME = `node-${NODE_VERSION}-win-x64`;
 const isWindows = process.platform === "win32";
@@ -265,9 +266,10 @@ function prepareAppAssets() {
   mkdirSync(join(appDir, "data"), { recursive: true });
   writeFileSync(join(appDir, "data", ".keep"), "");
 
-  for (const file of ["start-server.bat", "start-web.bat", "start-all.bat", "stop-all.bat", "README-Windows.md"]) {
+  for (const file of ["start-server.bat", "start-web.bat", "start-all.bat", "stop-all.bat", "open-firewall.bat", "README-Windows.md"]) {
     cpSync(join(root, "scripts/windows", file), join(stageDir, file));
   }
+  writeFileSync(join(stageDir, "VERSION"), `${appVersion}\n`);
 }
 
 function assertPackageShape() {
@@ -416,6 +418,7 @@ function zipPackage() {
 
 async function main() {
   log(`root: ${root}`);
+  log(`version: ${appVersion}`);
   rmSync(stageDir, { recursive: true, force: true });
   mkdirSync(appDir, { recursive: true });
 

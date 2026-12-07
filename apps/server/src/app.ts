@@ -1,5 +1,7 @@
 import Fastify from "fastify";
 import cors from "@fastify/cors";
+import { appendFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { createDatabase, Repository, type WorkbenchDatabase } from "@workbench/database";
 import { EnvCredentialStore, PiAdapter, type AgentRuntime } from "@workbench/agent-runtime";
 import { stage1Tools, createPlaybookTools } from "@workbench/extensions";
@@ -13,6 +15,7 @@ import { registerPlaybookRoutes } from "./routes/playbooks.ts";
 import { registerTaxonomyRoutes } from "./routes/taxonomy.ts";
 import { registerUploadRoutes } from "./routes/uploads.ts";
 import { registerRoutes } from "./routes/index.ts";
+import { APP_VERSION } from "./version.ts";
 
 export interface AppInstance {
   app: ReturnType<typeof Fastify>;
@@ -23,6 +26,7 @@ export interface AppInstance {
   extensions: ExtensionManager;
   credentials: EnvCredentialStore;
   auth: AuthService;
+  logFile: string;
   close: () => Promise<void>;
 }
 
@@ -77,7 +81,41 @@ export async function createApp(options: CreateAppOptions = {}): Promise<AppInst
         }),
       ],
     });
-  const app = Fastify({ logger: true });
+  const logDir = join(config.dataRoot, "logs");
+  mkdirSync(logDir, { recursive: true });
+  const logFile = join(logDir, `workbench-${new Date().toISOString().slice(0, 10)}.log`);
+  const logLevel = process.env.WORKBENCH_LOG_LEVEL ?? "info";
+  const levelValue: Record<string, number> = { trace: 10, debug: 20, info: 30, warn: 40, error: 50 };
+  const threshold = levelValue[logLevel] ?? 30;
+  const writeLog = (entry: Record<string, unknown>) => {
+    if ((levelValue[String(entry.level)] ?? 30) < threshold) return;
+    try {
+      appendFileSync(logFile, `${JSON.stringify({ time: new Date().toISOString(), ...entry })}\n`);
+    } catch (error) {
+      console.error("[server] log write error", error);
+    }
+  };
+  const app = Fastify({ logger: { level: logLevel } });
+  writeLog({ level: "info", msg: "workbench starting", version: APP_VERSION, logFile });
+  app.addHook("onResponse", async (request, reply) => {
+    writeLog({
+      level: "info",
+      msg: "request",
+      method: request.method,
+      url: request.url,
+      status: reply.statusCode,
+      ms: Math.round(reply.elapsedTime),
+    });
+  });
+  app.addHook("onError", async (request, _reply, error) => {
+    writeLog({
+      level: "error",
+      msg: "request error",
+      method: request.method,
+      url: request.url,
+      error: error.message,
+    });
+  });
   await app.register(cors, { origin: true });
   const auth = new AuthService(repo, {
     teamWorkspaceId: config.teamWorkspaceId,
@@ -99,6 +137,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<AppInst
     extensions,
     credentials,
     auth,
+    logFile,
     close: async () => {
       await app.close();
       database.close();

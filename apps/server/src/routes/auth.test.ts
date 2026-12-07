@@ -45,6 +45,7 @@ describe("Team auth (M1)", () => {
     const config = {
       ...loadConfig(),
       devAuth: false,
+      dataRoot: dir,
       dbFile: join(dir, "test.db"),
       sessionRoot: join(dir, "sessions"),
       workspaceRoot: join(dir, "workspaces"),

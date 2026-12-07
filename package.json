@@ -1,6 +1,6 @@
 {
   "name": "pi-ai-workbench",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@9.2.0",
@@ -14,7 +14,8 @@
     "test": "pnpm -r test",
     "dev": "pnpm --filter @workbench/server dev",
     "dev:web": "pnpm --filter @workbench/web dev",
-    "start:web": "pnpm --filter @workbench/web start"
+    "start:web": "pnpm --filter @workbench/web start",
+    "version:bump": "node scripts/bump-version.mjs"
   },
   "devDependencies": {
     "typescript": "5.9.3",

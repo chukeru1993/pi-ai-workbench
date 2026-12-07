@@ -49,6 +49,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: pi-ai-workbench-win-x64
-          path: release/pi-ai-workbench-win-x64.zip
+          path: release/pi-ai-workbench-win-x64-*.zip
           if-no-files-found: error
           retention-days: 14

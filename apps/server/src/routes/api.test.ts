@@ -74,6 +74,7 @@ describe("Server API (vertical flow)", () => {
     const config = loadConfig();
     baseConfig = {
       ...config,
+      dataRoot: dir,
       dbFile: join(dir, "test.db"),
       sessionRoot: join(dir, "sessions"),
       workspaceRoot: join(dir, "workspaces"),
