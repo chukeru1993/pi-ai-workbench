@@ -28,6 +28,23 @@
 
 `docker-compose.yml` 提供 Node 22 容器运行 Backend，数据挂载到 `./data`。环境变量从宿主 `.env` 传入。**注意**：容器内通常需要调整 `WORKBENCH_DATA_ROOT=/app/data`。
 
+## GitHub Actions：Windows x64 离线包
+
+仓库内置 `.github/workflows/package-windows.yml`，只构建 **Windows x64** 离线包：
+
+1. 在 GitHub Actions 中手动运行 `Package Windows x64`（或推送 `v*` tag）。
+2. workflow 在 `windows-latest` 上安装依赖、构建、组装包，并真实启动后端/前端做冒烟（健康检查、管理员登录、创建会话、Web 代理）。
+3. 运行成功后下载 artifact `pi-ai-workbench-win-x64`，产物为 `pi-ai-workbench-win-x64.zip`。
+
+包内包含：
+
+- `node/`：Node 22.19.0 Windows 运行时
+- `app/`：Fastify 后端、Next standalone、生产依赖、`resources/`、空 `data/`、`.env.example`
+- `start-all.bat` / `start-server.bat` / `start-web.bat` / `stop-all.bat`
+- `README-Windows.md`
+
+目标机不需要安装 Node、npm 或 Docker。`resources/skills/sql-generator/` 默认不进 Git，也不会进包，需要在服务器上单独拷贝。详细步骤见包内 `README-Windows.md`。
+
 ## 生产前检查
 
 - **认证**：已实现用户名密码 + HttpOnly Cookie + 服务端 session，管理员/成员两级角色；必须 `WORKBENCH_DEV_AUTH=false`，且不要暴露公网。

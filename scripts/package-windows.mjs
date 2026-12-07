@@ -394,7 +394,11 @@ async function smokeTest() {
   } finally {
     stopProcess(server);
     await new Promise((resolvePromise) => setTimeout(resolvePromise, 1000));
-    rmSync(smokeData, { recursive: true, force: true });
+    try {
+      rmSync(smokeData, { recursive: true, force: true });
+    } catch (error) {
+      log(`warning: could not remove smoke data: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 }
 
