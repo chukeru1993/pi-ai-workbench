@@ -53,6 +53,7 @@ describe("Uploads & multimodal messages (M3)", () => {
     const config = {
       ...loadConfig(),
       devAuth: false,
+      dataRoot: dir,
       dbFile: join(dir, "test.db"),
       sessionRoot: join(dir, "sessions"),
       workspaceRoot: join(dir, "workspaces"),
@@ -88,9 +89,9 @@ describe("Uploads & multimodal messages (M3)", () => {
     expect(res.statusCode).toBe(201);
     const info = res.json<UploadInfo>();
     expect(info.filename).toBe("报错截图.png");
-    expect(dirname(info.storedPath)).toBe(join(dir, "uploads", info.userId, aliceSession));
-    expect(existsSync(info.storedPath)).toBe(true);
-    expect(readFileSync(info.storedPath).length).toBe(11);
+    expect(dirname(join(dir, info.storedPath))).toBe(join(dir, "uploads", info.userId, aliceSession));
+    expect(existsSync(join(dir, info.storedPath))).toBe(true);
+    expect(readFileSync(join(dir, info.storedPath)).length).toBe(11);
 
     const list = await instance.app.inject({ method: "GET", url: `/api/workspaces/team/sessions/${aliceSession}/uploads`, headers: { cookie: aliceCookie } });
     expect(list.json().map((u: UploadInfo) => u.id)).toEqual([info.id]);
@@ -123,7 +124,7 @@ describe("Uploads & multimodal messages (M3)", () => {
     expect(res.statusCode).toBe(201);
     const info = res.json<UploadInfo>();
     expect(basename(info.storedPath)).toMatch(/^[0-9a-f-]+-evil\.png$/);
-    expect(dirname(info.storedPath)).toBe(join(dir, "uploads", info.userId, aliceSession));
+    expect(dirname(join(dir, info.storedPath))).toBe(join(dir, "uploads", info.userId, aliceSession));
   });
 
   it("passes images as native content blocks and text files as read-path hints", async () => {
@@ -140,7 +141,7 @@ describe("Uploads & multimodal messages (M3)", () => {
     await new Promise((resolve) => setImmediate(resolve));
     expect(runtime.lastImages).toEqual([{ data: PNG_BASE64, mimeType: "image/png" }]);
     expect(runtime.lastText).toContain("排查这个报错");
-    expect(runtime.lastText).toContain(log.storedPath);
+    expect(runtime.lastText).toContain(join(dir, log.storedPath));
     expect(runtime.lastText).toContain("read");
 
     const foreign = await instance.app.inject({

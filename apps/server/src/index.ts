@@ -1,6 +1,20 @@
 import { createApp } from "./app.ts";
+import { migrateStoredPaths } from "./storage-paths.ts";
 
 const instance = await createApp();
+// Keep stored paths portable: legacy absolute paths -> paths relative to data root.
+const migratedPaths = migrateStoredPaths(instance.database, instance.config.dataRoot);
+if (migratedPaths.sessions || migratedPaths.uploads) {
+  console.log(
+    `[server] normalized stored paths to data-root-relative: sessions=${migratedPaths.sessions} uploads=${migratedPaths.uploads}`,
+  );
+}
+if (migratedPaths.unresolved.length > 0) {
+  console.warn(
+    `[server] ${migratedPaths.unresolved.length} absolute path(s) could not be normalized; copy the matching data files or update them manually:`,
+    migratedPaths.unresolved.slice(0, 5),
+  );
+}
 // M1: seed the first admin on startup (no-op once any admin exists).
 const seeded = instance.auth.seedAdmin(instance.config.adminUsername, instance.config.adminPassword);
 if (seeded) {

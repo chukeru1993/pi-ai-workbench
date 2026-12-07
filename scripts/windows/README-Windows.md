@@ -66,6 +66,13 @@ http://服务器IP:3000
 
 备份时请停止服务，或使用 `sqlite3 .backup`，不要只拷贝运行中的 `.db`。详见仓库 `docs\数据存储清单.md`。
 
+### 从旧环境迁移数据
+
+1. 停止旧环境服务；
+2. 把旧环境的整个 `data\` 目录复制到本包的 `app\data\`（必须包含 `sessions\`、`uploads\`、`workspaces\`，不能只拷 `workbench.db`）；
+3. 启动服务。数据库中的路径是相对 `WORKBENCH_DATA_ROOT` 存储的，旧版本留下的绝对路径会在启动时自动规范化；
+4. 如果只迁移数据库、不拷附件/会话文件，历史会话与附件会显示缺失。
+
 ## 5. sql-generator 技能
 
 `resources/skills/sql-generator/` 未进入 Git，因此不在本包内。如果“自然语言转 SQL”能力需要使用它，请把该目录单独拷贝到：

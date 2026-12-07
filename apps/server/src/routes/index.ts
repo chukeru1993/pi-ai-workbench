@@ -10,6 +10,7 @@ import { stage1Tools } from "@workbench/extensions";
 import type { ServerConfig } from "../config.ts";
 import { EventBus } from "../event-bus.ts";
 import type { ExtensionManager } from "../extension-manager.ts";
+import { resolveStoredPath, toStoredPath } from "../storage-paths.ts";
 
 export interface RouteDeps {
   server: FastifyInstance;
@@ -187,10 +188,13 @@ export function registerRoutes({ server, config, database, runtime, eventBus, ex
       userId: actorId(request),
       capabilityId,
       name: sessionName,
-      cwd,
+      cwd: toStoredPath(config.dataRoot, cwd),
       agentProfileId: profileId,
     });
-    const updated = repo.updateSession(wid, id, { sessionFile: created.sessionFile, currentModel: created.model });
+    const updated = repo.updateSession(wid, id, {
+      sessionFile: created.sessionFile ? toStoredPath(config.dataRoot, created.sessionFile) : null,
+      currentModel: created.model,
+    });
     // Wire application-layer events into SSE + task/session state. One subscription per session.
     runtime.subscribe(id, (event) => handleAppEvent(event, { wid, id, repo, eventBus }));
     repo.appendAudit({ workspaceId: wid, userId: actorId(request), action: "session.create", resourceType: "session", resourceId: id });
@@ -243,7 +247,7 @@ export function registerRoutes({ server, config, database, runtime, eventBus, ex
       await runtime.disposeSession(sid);
       if (hard) {
         // A6: hard delete — remove Pi's JSONL transcript and all app records.
-        const sessionFile = row.sessionFile;
+        const sessionFile = resolveStoredPath(config.dataRoot, row.sessionFile);
         repo.deleteSession(wid, sid);
         if (sessionFile && existsSync(sessionFile)) {
           try { unlinkSync(sessionFile); } catch (error) { console.warn(`[server] could not delete session file ${sessionFile}`, error); }
@@ -273,10 +277,12 @@ export function registerRoutes({ server, config, database, runtime, eventBus, ex
         const principal = request.principal;
         const mine = upload && upload.sessionId === sid && (!principal || principal.dev || upload.userId === principal.userId);
         if (!mine) return fail(reply, 404, `Upload ${uploadId} not found`);
+        const storedPath = resolveStoredPath(config.dataRoot, upload!.storedPath);
+        if (!storedPath) return fail(reply, 404, `Upload ${uploadId} not found`);
         if (upload!.mimeType.startsWith("image/")) {
-          images.push({ data: readFileSync(upload!.storedPath).toString("base64"), mimeType: upload!.mimeType });
+          images.push({ data: readFileSync(storedPath).toString("base64"), mimeType: upload!.mimeType });
         } else {
-          textPaths.push(`${upload!.storedPath}（${upload!.filename}）`);
+          textPaths.push(`${storedPath}（${upload!.filename}）`);
         }
       }
       const text = textPaths.length
@@ -503,14 +509,16 @@ async function ensureLive(
 ): Promise<void> {
   if (runtime.hasSession(sid)) return;
   const row = repo.getSessionRow(wid, sid);
-  if (!row.sessionFile) throw new Error(`Session ${sid} has no persisted session file`);
+  const sessionFile = resolveStoredPath(config.dataRoot, row.sessionFile);
+  if (!sessionFile) throw new Error(`Session ${sid} has no persisted session file`);
   // Restore with the same profile config the session was created with.
   const profile = row.agentProfileId ? repo.getAgentProfile(wid, row.agentProfileId) : null;
   // Migrate legacy sessions that used the shared workspace root as cwd.
   const legacyRoot = workspaceDir(config, wid);
-  const cwd = !row.cwd || row.cwd === legacyRoot ? sessionCwd(config, wid, sid) : row.cwd;
-  if (cwd !== row.cwd) repo.updateSession(wid, sid, { cwd });
-  await runtime.resumeSession(sid, row.sessionFile, cwd, wid, profileConfig(profile));
+  const storedCwd = resolveStoredPath(config.dataRoot, row.cwd);
+  const cwd = !storedCwd || storedCwd === legacyRoot ? sessionCwd(config, wid, sid) : storedCwd;
+  if (cwd !== storedCwd) repo.updateSession(wid, sid, { cwd: toStoredPath(config.dataRoot, cwd) });
+  await runtime.resumeSession(sid, sessionFile, cwd, wid, profileConfig(profile));
   runtime.subscribe(sid, (event) => {
     // Rebind after restart; bus subscriptions from dead SSE clients are gone.
     handleAppEvent(event, { wid, id: sid, repo, eventBus });

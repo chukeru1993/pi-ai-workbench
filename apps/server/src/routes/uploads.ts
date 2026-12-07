@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { Repository, type WorkbenchDatabase } from "@workbench/database";
 import type { ServerConfig } from "../config.ts";
+import { resolveStoredPath, toStoredPath } from "../storage-paths.ts";
 
 const MAX_BYTES = 20 * 1024 * 1024;
 const MAX_PER_SESSION = 20;
@@ -80,15 +81,15 @@ export function registerUploadRoutes(deps: { server: FastifyInstance; config: Se
     const id = randomUUID();
     const dir = join(config.uploadRoot, ownerId(request), sid);
     mkdirSync(dir, { recursive: true });
-    const storedPath = join(dir, `${id}-${safeFilename(body.filename)}`);
-    writeFileSync(storedPath, buffer);
+    const absolutePath = join(dir, `${id}-${safeFilename(body.filename)}`);
+    writeFileSync(absolutePath, buffer);
     const info = repo.createUpload({
       id,
       workspaceId: wid,
       userId: ownerId(request),
       sessionId: sid,
       filename: body.filename,
-      storedPath,
+      storedPath: toStoredPath(config.dataRoot, absolutePath),
       mimeType: mime,
       sizeBytes: buffer.length,
     });
@@ -114,7 +115,9 @@ export function registerUploadRoutes(deps: { server: FastifyInstance; config: Se
     const allowed = upload && (canOwn(request, upload) || principal?.role === "admin");
     if (!allowed) return fail(reply, 404, `Upload ${id} not found`);
     try {
-      const buffer = readFileSync(upload!.storedPath);
+      const storedPath = resolveStoredPath(config.dataRoot, upload!.storedPath);
+      if (!storedPath) return fail(reply, 404, "Stored file missing");
+      const buffer = readFileSync(storedPath);
       reply.header("Cache-Control", "no-store");
       return reply.type(upload!.mimeType).send(buffer);
     } catch {

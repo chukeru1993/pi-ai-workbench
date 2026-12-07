@@ -45,6 +45,8 @@
 
 目标机不需要安装 Node、npm 或 Docker。`resources/skills/sql-generator/` 默认不进 Git，也不会进包，需要在服务器上单独拷贝。详细步骤见包内 `README-Windows.md`。
 
+**从旧环境迁移数据**：停止旧服务后，把整个 `data/` 目录（`workbench.db` + `sessions/` + `uploads/` + `workspaces/`）复制到新服务器的数据根目录，再启动新服务即可。数据库中的路径是相对 `WORKBENCH_DATA_ROOT` 存储的；旧版本留下的绝对路径会在启动时自动规范化，无需手工改写。
+
 ## 生产前检查
 
 - **认证**：已实现用户名密码 + HttpOnly Cookie + 服务端 session，管理员/成员两级角色；必须 `WORKBENCH_DEV_AUTH=false`，且不要暴露公网。
