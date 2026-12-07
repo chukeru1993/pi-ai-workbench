@@ -42,6 +42,21 @@ const NODE_VERSION = "v22.19.0";
 const NODE_DIR_NAME = `node-${NODE_VERSION}-win-x64`;
 const isWindows = process.platform === "win32";
 
+// Pi 的内置 grep / find 工具不随 SDK 打包，运行时分别调用 rg（ripgrep）和 fd。
+// 构建时下载到包内 bin/，start-server.bat 会把 bin/ 加到 PATH 最前面。
+// 后续 Pi 若新增依赖外部二进制的工具，只需在 EXTERNAL_TOOLS 加一条（文件名 + 固定版本的下载地址），
+// 不用改启动脚本和运行时代码。
+const EXTERNAL_TOOLS = [
+  {
+    binary: "rg.exe",
+    url: "https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-pc-windows-msvc.zip",
+  },
+  {
+    binary: "fd.exe",
+    url: "https://github.com/sharkdp/fd/releases/download/v10.3.0/fd-v10.3.0-x86_64-pc-windows-msvc.zip",
+  },
+];
+
 const SOURCE_SKIP = new Set([
   "node_modules",
   ".next",
@@ -148,6 +163,47 @@ function collectSymlinks(dir, found = []) {
 
 function assertPosition(condition, message) {
   if (!condition) throw new Error(message);
+}
+
+function findFileRecursively(dir, fileName) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isFile() && entry.name === fileName) return path;
+    if (entry.isDirectory()) {
+      const found = findFileRecursively(path, fileName);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+/** 下载 Pi 运行时依赖的外部工具（rg / fd），放进包内 bin/。 */
+async function downloadExternalTools() {
+  const binDir = join(stageDir, "bin");
+  const cacheDir = join(releaseDir, "cache", "tools");
+  const extractDir = join(releaseDir, "tools-extract");
+  mkdirSync(binDir, { recursive: true });
+  mkdirSync(cacheDir, { recursive: true });
+  for (const tool of EXTERNAL_TOOLS) {
+    const archive = join(cacheDir, basename(new URL(tool.url).pathname));
+    if (!existsSync(archive)) {
+      log(`downloading ${tool.url}`);
+      const response = await fetch(tool.url);
+      assertPosition(response.ok, `download failed: ${response.status} ${response.statusText} (${tool.url})`);
+      writeFileSync(archive, Buffer.from(await response.arrayBuffer()));
+    }
+    resetDir(extractDir);
+    if (isWindows) {
+      run("tar.exe", ["-xf", archive, "-C", extractDir]);
+    } else {
+      run("unzip", ["-q", archive, "-d", extractDir]);
+    }
+    const extracted = findFileRecursively(extractDir, tool.binary);
+    assertPosition(extracted, `${tool.binary} not found in ${archive}`);
+    cpSync(extracted, join(binDir, tool.binary));
+    log(`bundled bin/${tool.binary}`);
+  }
+  rmSync(extractDir, { recursive: true, force: true });
 }
 
 async function downloadNodeRuntime() {
@@ -277,6 +333,9 @@ function assertPackageShape() {
   assertPosition(existsSync(join(appDir, "apps/web/server.js")), "web server missing");
   assertPosition(existsSync(join(appDir, "node_modules/@workbench/agent-runtime/dist/index.js")), "workspace packages missing");
   assertPosition(existsSync(join(stageDir, "node/node.exe")), "Node runtime missing");
+  for (const tool of EXTERNAL_TOOLS) {
+    assertPosition(existsSync(join(stageDir, "bin", tool.binary)), `${tool.binary} missing from bin/`);
+  }
   assertPosition(!existsSync(join(appDir, ".env")), "app/.env must not be packaged");
   assertPosition(
     !existsSync(join(appDir, "resources/skills/sql-generator")),
@@ -426,6 +485,7 @@ async function main() {
   prepareWeb();
   prepareAppAssets();
   await downloadNodeRuntime();
+  await downloadExternalTools();
 
   removeJunkFiles(stageDir);
   const links = collectSymlinks(stageDir);

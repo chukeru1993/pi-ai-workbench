@@ -39,11 +39,24 @@
 包内包含：
 
 - `node/`：Node 22.19.0 Windows 运行时
+- `bin/`：Pi 工具依赖的外部二进制（`rg.exe`、`fd.exe`）
 - `app/`：Fastify 后端、Next standalone、生产依赖、`resources/`、空 `data/`、`.env.example`
 - `start-all.bat` / `start-server.bat` / `start-web.bat` / `stop-all.bat`
 - `README-Windows.md`
 
 目标机不需要安装 Node、npm 或 Docker。`resources/skills/sql-generator/` 默认不进 Git，也不会进包，需要在服务器上单独拷贝。详细步骤见包内 `README-Windows.md`。
+
+### 内置外部工具（rg / fd）
+
+Pi 的 `grep` / `find` 工具底层分别调用 `rg`（ripgrep）和 `fd`，这两个二进制**不随 SDK 打包**。Pi 的查找顺序是 `~/.pi/agent/bin` → 系统 `PATH` → 从 GitHub Releases 下载；内网离线环境下载必然失败，表现为 `ripgrep (rg) is not available and could not be downloaded`，而 `read` / `ls` 是纯 Node 实现，不受影响。
+
+当前做法：
+
+- 打包脚本在构建时按 `EXTERNAL_TOOLS` 清单下载固定版本的 win-x64 二进制到包内 `bin/`（版本常量在 [scripts/package-windows.mjs](../scripts/package-windows.mjs) 顶部）。
+- `start-server.bat` 启动时把 `bin/` 加到 `PATH` 最前面，并设置 `PI_OFFLINE=1` 禁止运行时联网下载（缺失时立即报错，不白等 10 秒超时）。
+- **升级 Pi SDK 后**：检查 `node_modules/@earendil-works/pi-coding-agent/dist/utils/tools-manager.js` 里的 `TOOLS` 表是否新增了外部工具；有新增就在 `EXTERNAL_TOOLS` 加一条（文件名 + 固定版本下载地址），重新打包即可，启动脚本与运行时代码都不用改。
+- 目标机临时补工具：把对应 `.exe` 放进包根目录 `bin\`，重启服务即生效。
+- **其他内置工具**：`read` / `ls` / `edit` / `write` 是纯 Node `fs` 实现，离线可用；`bash` 需要真实 shell——Windows 上 Pi 会依次找 settings 里的 `shellPath`、`%ProgramFiles%\Git\bin\bash.exe`、Git for Windows 和 PATH 里的 `bash.exe`，本包未内置 Git Bash，所以不要给成员能力开启 `bash`。确有需要时在服务器安装 Git for Windows（离线安装包），或另行评估内置 PortableGit（包体约增大 60–80MB）。Pi 还有 `powershell` 工具（用系统自带 PowerShell，无需安装），但当前前端工具目录未开放、`permission-gate` 也只拦截 `bash`，启用前需要单独评估。
 
 **从旧环境迁移数据**：停止旧服务后，把整个 `data/` 目录（`workbench.db` + `sessions/` + `uploads/` + `workspaces/`）复制到新服务器的数据根目录，再启动新服务即可。数据库中的路径是相对 `WORKBENCH_DATA_ROOT` 存储的；旧版本留下的绝对路径会在启动时自动规范化，无需手工改写。
 

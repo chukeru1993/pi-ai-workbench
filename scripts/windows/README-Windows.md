@@ -9,6 +9,7 @@
 ```text
 D:\pi-ai-workbench\
   node\
+  bin\
   app\
   start-all.bat
   stop-all.bat
@@ -74,6 +75,14 @@ http://服务器IP:3000
 3. 启动服务。数据库中的路径是相对 `WORKBENCH_DATA_ROOT` 存储的，旧版本留下的绝对路径会在启动时自动规范化；会话 JSONL 里的旧 Skill/项目路径也会同步重写；
 4. 如果只迁移数据库、不拷附件/会话文件，历史会话与附件会显示缺失。
 
+### grep / find 提示组件缺失
+
+`grep` / `find` 依赖包根目录的 `bin\rg.exe`、`bin\fd.exe`；`start-server.bat` 已把 `bin\` 加到 `PATH`。如果对话里出现 `ripgrep (rg) is not available` 或 `fd is not available`：
+
+1. 确认包根目录存在 `bin\rg.exe` 与 `bin\fd.exe`；
+2. 确认是通过 `start-server.bat` / `start-all.bat` 启动（不要直接运行 `apps\server\dist\index.js`）；
+3. 缺失时从同版本离线包复制 `bin\` 目录，重启服务。
+
 ## 5. sql-generator 技能
 
 `resources/skills/sql-generator/` 未进入 Git，因此不在本包内。如果“自然语言转 SQL”能力需要使用它，请把该目录单独拷贝到：
@@ -133,6 +142,6 @@ stop-all.bat
 
 1. 停止服务；
 2. 备份 `app\data\`；
-3. 用新包覆盖 `node\`、`app\` 和启动脚本（保留 `app\data\` 和 `app\.env`）；
+3. 用新包覆盖 `node\`、`bin\`、`app\` 和启动脚本（保留 `app\data\` 和 `app\.env`）；
 4. 启动服务，后端会自动补齐数据库结构；
 5. 版本号见新包根目录 `VERSION`，界面左上角和 `/api/health` 也会显示。

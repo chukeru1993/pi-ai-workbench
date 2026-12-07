@@ -1,6 +1,6 @@
 {
   "name": "@workbench/web",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "private": true,
   "scripts": {
     "dev": "node ../../scripts/next-env.mjs dev --port 3000",

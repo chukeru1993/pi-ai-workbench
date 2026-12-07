@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.0.2] - 2026-12-07
+
+### Fixed
+
+- Windows 离线包内置 `rg.exe` / `fd.exe`（包根目录 `bin/`），`start-server.bat` 将其加入 `PATH` 并设置 `PI_OFFLINE=1`，修复内网环境 `grep` / `find` 因缺少二进制且无法访问 GitHub 而不可用的问题。
+- 打包脚本增加外部工具清单（`EXTERNAL_TOOLS`）与产物断言，后续 Pi 新增同类工具时只需补一条下载配置。
+
+### Docs
+
+- 部署文档补充外部工具机制、Pi SDK 升级检查项，以及 `bash` 依赖 Git Bash 的说明。
+- 待办清单记录启动时全量路径迁移为测试期临时逻辑（E1），稳定后需改为一次性迁移。
+
 ## [0.0.1] - 2026-12-07
 
 ### Added
