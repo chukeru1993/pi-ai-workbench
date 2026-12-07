@@ -1,0 +1,448 @@
+import { randomUUID } from "node:crypto";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { ConflictError, NotFoundError, Repository, type WorkbenchDatabase } from "@workbench/database";
+import type {
+  KnowledgeEvidence,
+  KnowledgeEvidenceMessage,
+  KnowledgeEvidenceUpload,
+  KnowledgeSimilarMatch,
+  PlaybookDraft,
+  PlaybookInfo,
+} from "@workbench/shared";
+import type { ServerConfig } from "../config.ts";
+
+function fail(reply: FastifyReply, status: number, message: string) {
+  return reply.status(status).send({ error: message });
+}
+
+function workspaceOf(request: FastifyRequest, config: ServerConfig): string {
+  const principal = request.principal;
+  if (principal && !principal.dev) return principal.workspaceId ?? config.teamWorkspaceId;
+  const header = request.headers["x-workspace-id"];
+  return (Array.isArray(header) ? header[0] : header) ?? config.defaultWorkspaceId;
+}
+
+function canAccess(request: FastifyRequest, playbook: PlaybookInfo): boolean {
+  const principal = request.principal;
+  if (!principal || principal.dev) return true;
+  if (playbook.status === "published") return true;
+  if (principal.role === "admin") return true;
+  return playbook.createdBy === principal.userId;
+}
+
+function playbookBody(body: Record<string, unknown> | undefined, workspaceId: string, createdBy: string | null) {
+  return {
+    workspaceId,
+    title: typeof body?.title === "string" ? body.title.trim() : "",
+    symptom: typeof body?.symptom === "string" ? body.symptom.trim() : null,
+    scope: typeof body?.scope === "string" ? body.scope.trim() : null,
+    rootCause: typeof body?.rootCause === "string" ? body.rootCause.trim() : null,
+    steps: Array.isArray(body?.steps) ? (body!.steps as unknown[]).map((step) => String(step).trim()).filter(Boolean) : [],
+    solution: typeof body?.solution === "string" ? body.solution.trim() : null,
+    commands: typeof body?.commands === "string" ? body.commands.trim() : null,
+    notes: typeof body?.notes === "string" ? body.notes.trim() : null,
+    createdBy,
+  };
+}
+
+function asStringArray(value: unknown, max = 20): string[] {
+  const items = Array.isArray(value)
+    ? value
+    : typeof value === "string"
+      ? value.split(/[,，、\s]+/)
+      : [];
+  return [...new Set(items.map((item) => String(item).trim()).filter(Boolean))].slice(0, max);
+}
+
+function uploadKind(mimeType: string): KnowledgeEvidenceUpload["kind"] {
+  if (mimeType.startsWith("image/")) return "image";
+  if (mimeType.startsWith("text/") || mimeType === "application/json" || mimeType === "application/sql") return "text";
+  return "other";
+}
+
+/** Pull error codes such as 208, ORA-00942, HTTP 500 from title/symptom/root cause. */
+function extractErrorCodes(text: string): string[] {
+  const matches = text.match(/[A-Za-z]{2,}[-_]?\d{2,}|\d{3,}/g) ?? [];
+  return [...new Set(matches.map((match) => match.toUpperCase()))].slice(0, 10);
+}
+
+function draftOf(data: ReturnType<typeof playbookBody>): PlaybookDraft {
+  return {
+    title: data.title,
+    symptom: data.symptom,
+    scope: data.scope,
+    rootCause: data.rootCause,
+    steps: data.steps,
+    solution: data.solution,
+    commands: data.commands,
+    notes: data.notes,
+  };
+}
+
+/** Validate client evidence and rebuild upload metadata from the database. */
+function buildEvidence(
+  raw: unknown,
+  ctx: {
+    repo: Repository;
+    workspaceId: string;
+    sessionId: string;
+    userId: string | null;
+    isDev: boolean;
+    capabilityId: string | null;
+    draft: PlaybookDraft;
+  },
+): { evidence: KnowledgeEvidence | null; error: string | null } {
+  if (!raw || typeof raw !== "object") return { evidence: null, error: null };
+  const body = raw as Record<string, unknown>;
+  const problemText = typeof body.problemText === "string" ? body.problemText.trim().slice(0, 2000) : "";
+  if (!problemText) return { evidence: null, error: "问题原文不能为空" };
+
+  const uploadIds = asStringArray(
+    Array.isArray(body.uploads)
+      ? body.uploads.map((item) => (typeof item === "string" ? item : (item as { id?: unknown } | null)?.id ?? ""))
+      : [],
+    20,
+  );
+  const uploads: KnowledgeEvidenceUpload[] = [];
+  for (const id of uploadIds) {
+    const upload = ctx.repo.getUpload(id);
+    const allowed =
+      upload &&
+      upload.workspaceId === ctx.workspaceId &&
+      upload.sessionId === ctx.sessionId &&
+      (ctx.isDev || upload.userId === ctx.userId);
+    if (!allowed) return { evidence: null, error: `附件不存在：${id}` };
+    uploads.push({
+      id: upload.id,
+      filename: upload.filename,
+      mimeType: upload.mimeType,
+      kind: uploadKind(upload.mimeType),
+    });
+  }
+
+  const keyMessages: KnowledgeEvidenceMessage[] = [];
+  if (Array.isArray(body.keyMessages)) {
+    for (const item of body.keyMessages.slice(0, 3)) {
+      if (!item || typeof item !== "object") continue;
+      const message = item as { role?: unknown; excerpt?: unknown };
+      if (message.role !== "user" && message.role !== "assistant") continue;
+      if (typeof message.excerpt !== "string" || !message.excerpt.trim()) continue;
+      keyMessages.push({ role: message.role, excerpt: message.excerpt.trim().slice(0, 300) });
+    }
+  }
+
+  return {
+    evidence: { problemText, capabilityId: ctx.capabilityId, uploads, keyMessages, aiDraft: ctx.draft },
+    error: null,
+  };
+}
+
+/** Generic tokens that must not make two unrelated playbooks look similar. */
+const SIMILAR_STOPWORDS = new Set([
+  "his", "sql", "sqlserver", "select", "where", "from", "and", "with", "for", "null",
+  "错误", "错误码", "错误代码", "报错", "异常", "问题", "系统", "模块", "数据库",
+  "客户端", "服务", "信息", "代码", "提示", "弹窗", "界面", "功能", "文件",
+  "相关", "可能", "原因", "处理", "解决", "建议", "检查", "确认", "使用", "打开",
+]);
+
+function similarTokens(text: string): string[] {
+  const raw = text
+    .toLowerCase()
+    .split(/[\s,，、;；:：()（）[\]{}"'“”‘’。.!?！？/\\|_-]+/);
+  const tokens = raw
+    .map((token) => token.trim())
+    .filter((token) => token.length >= 2 && !SIMILAR_STOPWORDS.has(token));
+  return [...new Set(tokens)];
+}
+
+function keywordMatches(haystack: string, keyword: string): boolean {
+  if (haystack.includes(keyword)) return true;
+  // Chinese phrases are rarely identical between two reports; allow a
+  // meaningful 2-char overlap while still filtering generic grams.
+  if (!/[\u4e00-\u9fff]/.test(keyword) || keyword.length < 3) return false;
+  for (let i = 0; i <= keyword.length - 2; i += 1) {
+    const gram = keyword.slice(i, i + 2);
+    if (!SIMILAR_STOPWORDS.has(gram) && haystack.includes(gram)) return true;
+  }
+  return false;
+}
+
+export function registerPlaybookRoutes(deps: { server: FastifyInstance; config: ServerConfig; database: WorkbenchDatabase }): void {
+  const { server, config, database } = deps;
+  const repo = new Repository(database);
+
+  // ---- Member surface ----
+
+  server.post("/api/workspaces/:wid/sessions/:sid/playbooks", async (request, reply) => {
+    const { wid, sid } = request.params as { wid: string; sid: string };
+    const body = request.body as Record<string, unknown> | undefined;
+    let session;
+    try {
+      session = repo.getSession(wid, sid);
+    } catch {
+      return fail(reply, 404, `Session ${sid} not found`);
+    }
+    const principal = request.principal;
+    if (principal && !principal.dev && session.userId !== principal.userId) return fail(reply, 404, `Session ${sid} not found`);
+    const data = playbookBody(body, wid, principal?.userId ?? null);
+    if (!data.title) return fail(reply, 400, "title is required");
+    if (!data.steps.length) return fail(reply, 400, "排查步骤至少一条");
+    const built = buildEvidence(body?.evidence, {
+      repo,
+      workspaceId: wid,
+      sessionId: sid,
+      userId: principal?.userId ?? null,
+      isDev: principal?.dev === true,
+      capabilityId: session.capabilityId,
+      draft: draftOf(data),
+    });
+    if (built.error) return fail(reply, 400, built.error);
+    // Distilled drafts go straight to review (draft editing happens client-side before submit).
+    const playbook = repo.createPlaybook({
+      id: randomUUID(),
+      ...data,
+      evidence: built.evidence,
+      status: "pending",
+      sourceSessionId: sid,
+    });
+    repo.appendAudit({ workspaceId: wid, userId: principal?.userId, action: "playbook.submit", resourceType: "playbook", resourceId: playbook.id, detail: playbook.title.slice(0, 120) });
+    return reply.status(201).send(playbook);
+  });
+
+  server.get("/api/playbooks/mine", async (request) => {
+    const wid = workspaceOf(request, config);
+    const principal = request.principal;
+    if (!principal || principal.dev) return repo.listPlaybooks({ workspaceId: wid });
+    return repo.listPlaybooks({ workspaceId: wid, createdBy: principal.userId ?? undefined });
+  });
+
+  server.get("/api/playbooks/search", async (request) => {
+    const wid = workspaceOf(request, config);
+    const params = request.query as { q?: string; product?: string; category?: string };
+    const hits = repo.searchKnowledge(wid, params.q ?? "", {
+      limit: 20,
+      product: params.product?.trim() || null,
+      category: params.category?.trim() || null,
+    });
+    if (params.q?.trim()) {
+      try {
+        repo.recordKnowledgeSearch({
+          workspaceId: wid,
+          userId: request.principal?.userId ?? null,
+          query: params.q,
+          hitCount: hits.length,
+          topPlaybookId: hits[0]?.id ?? null,
+        });
+      } catch {
+        // Telemetry must never break search.
+      }
+    }
+    return hits;
+  });
+
+  server.post("/api/playbooks/:id/feedback", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const wid = workspaceOf(request, config);
+    const playbook = repo.getPlaybook(wid, id);
+    if (!playbook || playbook.status !== "published") return fail(reply, 404, `Playbook ${id} not found`);
+    const body = request.body as { helpful?: unknown; sessionId?: string | null; query?: string | null };
+    if (typeof body?.helpful !== "boolean") return fail(reply, 400, "helpful (boolean) is required");
+    try {
+      return repo.createKnowledgeFeedback({
+        workspaceId: wid,
+        playbookId: id,
+        userId: request.principal?.userId ?? null,
+        sessionId: typeof body.sessionId === "string" ? body.sessionId : null,
+        helpful: body.helpful,
+        query: typeof body.query === "string" ? body.query : null,
+      });
+    } catch (error) {
+      return fail(reply, error instanceof NotFoundError ? 404 : 500, String(error));
+    }
+  });
+
+  server.get("/api/playbooks/:id", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const wid = workspaceOf(request, config);
+    const playbook = repo.getPlaybook(wid, id);
+    if (!playbook || !canAccess(request, playbook)) return fail(reply, 404, `Playbook ${id} not found`);
+    return playbook;
+  });
+
+  // Owners may fix their own pending submission before review.
+  server.patch("/api/playbooks/:id", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const wid = workspaceOf(request, config);
+    const playbook = repo.getPlaybook(wid, id);
+    if (!playbook) return fail(reply, 404, `Playbook ${id} not found`);
+    const principal = request.principal;
+    const isOwner = playbook.createdBy === principal?.userId;
+    if (!(principal?.dev || (isOwner && playbook.status === "pending") || principal?.role === "admin")) {
+      return fail(reply, 403, "Only the owner can edit a pending playbook");
+    }
+    const data = playbookBody(request.body as Record<string, unknown>, playbook.workspaceId, playbook.createdBy);
+    if (!data.title) return fail(reply, 400, "title is required");
+    const updated = repo.updatePlaybook(wid, id, {
+      title: data.title, symptom: data.symptom, scope: data.scope, rootCause: data.rootCause,
+      steps: data.steps, solution: data.solution, commands: data.commands, notes: data.notes,
+    });
+    repo.appendAudit({ workspaceId: playbook.workspaceId, userId: principal?.userId, action: "playbook.update", resourceType: "playbook", resourceId: id });
+    return updated;
+  });
+
+  // ---- Admin surface ----
+
+  server.get("/api/admin/playbooks", async (request) => {
+    const wid = workspaceOf(request, config);
+    const status = (request.query as { status?: string })?.status;
+    if (status === "pending" || status === "published" || status === "rejected" || status === "offline" || status === "superseded" || status === "draft") {
+      return repo.listPlaybooks({ workspaceId: wid, status });
+    }
+    return repo.listPlaybooks({ workspaceId: wid });
+  });
+
+  server.get("/api/admin/knowledge/stats", async (request) => {
+    return repo.knowledgeStats(workspaceOf(request, config));
+  });
+
+  server.get("/api/admin/playbooks/stale", async (request) => {
+    return repo.listStalePlaybooks(workspaceOf(request, config));
+  });
+
+  server.post("/api/admin/playbooks/:id/verify", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const wid = workspaceOf(request, config);
+    try {
+      const updated = repo.verifyPlaybook(wid, id);
+      repo.appendAudit({
+        workspaceId: wid,
+        userId: request.principal?.userId,
+        action: "playbook.verify",
+        resourceType: "playbook",
+        resourceId: id,
+      });
+      return updated;
+    } catch (error) {
+      if (error instanceof NotFoundError) return fail(reply, 404, error.message);
+      if (error instanceof ConflictError) return fail(reply, 409, error.message);
+      return fail(reply, 500, String(error));
+    }
+  });
+
+  // Reviewer-side duplicate check, backed by the same ranked FTS search.
+  server.get("/api/admin/playbooks/:id/similar", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const wid = workspaceOf(request, config);
+    const playbook = repo.getPlaybook(wid, id);
+    if (!playbook) return fail(reply, 404, `Playbook ${id} not found`);
+    const query = [playbook.title, playbook.symptom, playbook.product, playbook.category, playbook.errorCodes.join(" ")]
+      .filter(Boolean)
+      .join(" ");
+    if (!query.trim()) return [] as KnowledgeSimilarMatch[];
+    const keywords = similarTokens(query).slice(0, 20);
+    const matches: KnowledgeSimilarMatch[] = repo
+      .searchPlaybooks(wid, query, 8)
+      .filter((candidate) => candidate.id !== id)
+      .map((candidate) => {
+        const haystack = [candidate.title, candidate.symptom, candidate.product, candidate.category, candidate.errorCodes.join(" ")]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        const matched = keywords.filter((keyword) => keywordMatches(haystack, keyword)).slice(0, 3);
+        const sameProduct = Boolean(playbook.product && candidate.product === playbook.product);
+        const strong = matched.some(
+          (keyword) => /^\d{2,}$/.test(keyword) || /^[a-z][a-z0-9_.-]{3,}$/.test(keyword),
+        );
+        const relevant = matched.length >= 2 || (sameProduct && matched.length >= 1) || strong;
+        return relevant ? { playbook: candidate, matchedKeywords: matched } : null;
+      })
+      .filter((match): match is KnowledgeSimilarMatch => match !== null)
+      .slice(0, 3);
+    return matches;
+  });
+
+  server.patch("/api/admin/playbooks/:id", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const wid = workspaceOf(request, config);
+    const playbook = repo.getPlaybook(wid, id);
+    if (!playbook) return fail(reply, 404, `Playbook ${id} not found`);
+    const data = playbookBody(request.body as Record<string, unknown>, playbook.workspaceId, playbook.createdBy);
+    if (!data.title) return fail(reply, 400, "title is required");
+    const updated = repo.updatePlaybook(wid, id, {
+      title: data.title, symptom: data.symptom, scope: data.scope, rootCause: data.rootCause,
+      steps: data.steps, solution: data.solution, commands: data.commands, notes: data.notes,
+    });
+    repo.appendAudit({ workspaceId: playbook.workspaceId, userId: request.principal?.userId, action: "playbook.update", resourceType: "playbook", resourceId: id });
+    return updated;
+  });
+
+  server.post("/api/admin/playbooks/:id/review", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = request.body as {
+      action?: string;
+      note?: string;
+      mode?: string;
+      supersedesId?: string;
+      product?: string;
+      category?: string;
+      tags?: unknown;
+      errorCodes?: unknown;
+    };
+    const wid = workspaceOf(request, config);
+    const playbook = repo.getPlaybook(wid, id);
+    if (!playbook) return fail(reply, 404, `Playbook ${id} not found`);
+    const reviewer = request.principal?.userId ?? null;
+    if (body?.action === "approve") {
+      const product = typeof body.product === "string" ? body.product.trim() : "";
+      const category = typeof body.category === "string" ? body.category.trim() : "";
+      if (!product || !category) return fail(reply, 400, "发布前必须填写产品与问题类型");
+      const mode = body.mode === "replace" ? "replace" : "new";
+      const supersedesId = typeof body.supersedesId === "string" ? body.supersedesId.trim() : null;
+      if (mode === "replace" && !supersedesId) return fail(reply, 400, "替代历史时必须指定 supersedesId");
+      const providedErrorCodes = asStringArray(body.errorCodes);
+      const errorCodes = providedErrorCodes.length
+        ? providedErrorCodes
+        : extractErrorCodes([playbook.title, playbook.symptom, playbook.rootCause].filter(Boolean).join(" "));
+      try {
+        const updated = repo.publishPlaybook({
+          workspaceId: wid,
+          id,
+          product,
+          category,
+          tags: asStringArray(body.tags),
+          errorCodes,
+          mode,
+          supersedesId,
+          reviewedBy: reviewer,
+          reviewNote: body.note?.trim() || null,
+        });
+        repo.appendAudit({
+          workspaceId: playbook.workspaceId,
+          userId: reviewer,
+          action: mode === "replace" ? "playbook.replace" : "playbook.approve",
+          resourceType: "playbook",
+          resourceId: id,
+          detail: mode === "replace" ? `supersedes:${supersedesId}` : undefined,
+        });
+        return updated;
+      } catch (error) {
+        if (error instanceof NotFoundError) return fail(reply, 404, error.message);
+        if (error instanceof ConflictError) return fail(reply, 409, error.message);
+        return fail(reply, 500, String(error));
+      }
+    }
+    if (body?.action === "reject") {
+      if (!body.note?.trim()) return fail(reply, 400, "驳回必须附意见");
+      const updated = repo.updatePlaybook(wid, id, { status: "rejected", reviewedBy: reviewer, reviewNote: body.note.trim() });
+      repo.appendAudit({ workspaceId: playbook.workspaceId, userId: reviewer, action: "playbook.reject", resourceType: "playbook", resourceId: id, detail: body.note.trim().slice(0, 200) });
+      return updated;
+    }
+    if (body?.action === "offline") {
+      if (playbook.status !== "published") return fail(reply, 409, "只有已发布方案可以下架");
+      const updated = repo.updatePlaybook(wid, id, { status: "offline", reviewedBy: reviewer, reviewNote: body.note || playbook.reviewNote });
+      repo.appendAudit({ workspaceId: playbook.workspaceId, userId: reviewer, action: "playbook.offline", resourceType: "playbook", resourceId: id });
+      return updated;
+    }
+    return fail(reply, 400, "action must be approve / reject / offline");
+  });
+}

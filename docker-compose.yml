@@ -1,0 +1,20 @@
+# Optional local container runtime for the Backend.
+# NOTE: Stage 1 is designed for a single local process; this is for convenience,
+# not horizontal scaling. SQLite data is persisted in ./data.
+services:
+  server:
+    image: node:22-alpine
+    working_dir: /app
+    command: sh -c "pnpm install --frozen-lockfile && pnpm --filter @workbench/shared build && pnpm --filter @workbench/database build && pnpm --filter @workbench/extensions build && pnpm --filter @workbench/agent-runtime build && pnpm --filter @workbench/server build && pnpm --filter @workbench/server start"
+    volumes:
+      - .:/app
+      - ./data:/app/data
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3001
+      WORKBENCH_DATA_ROOT: /app/data
+      WORKBENCH_MODEL_PROVIDER: ${WORKBENCH_MODEL_PROVIDER:-deepseek}
+      WORKBENCH_MODEL_ID: ${WORKBENCH_MODEL_ID:-deepseek-flash}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+    ports:
+      - "3001:3001"

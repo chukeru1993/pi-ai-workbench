@@ -1,0 +1,30 @@
+node_modules/
+dist/
+.next/
+.next-dev/
+.env
+.env.*
+!.env.example
+data/
+*.db
+*.db-shm
+*.db-wal
+coverage/
+.DS_Store
+
+# HIS source exports (confidential; archive separately)
+0005*_export/
+0205*_export/
+
+# Local-only skill (internal SQL structures/value domains)
+resources/skills/sql-generator/
+
+# Release / offline packages
+release/
+*.zip
+
+# Dev tooling caches
+.workbuddy/
+.screenshots/
+*.tsbuildinfo
+*.log

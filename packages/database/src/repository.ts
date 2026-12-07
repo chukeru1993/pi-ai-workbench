@@ -1,0 +1,1246 @@
+import { and, desc, eq } from "drizzle-orm";
+import type { WorkbenchDatabase } from "./client.ts";
+import {
+  agentProfiles,
+  agentSessions,
+  auditLogs,
+  authSessions,
+  capabilities,
+  extensionConfigs,
+  knowledgeFeedback,
+  knowledgeSearchEvents,
+  knowledgeTaxonomy,
+  playbooks,
+  tasks,
+  uploads,
+  users,
+  workspaces,
+  type AgentProfileRow,
+  type AgentSessionRow,
+  type AuthSessionRow,
+  type CapabilityRow,
+  type KnowledgeTaxonomyRow,
+  type PlaybookRow,
+  type TaskRow,
+  type UserRow,
+} from "./schema.ts";
+import type {
+  AgentProfileInfo,
+  AuditLogInfo,
+  CapabilityInfo,
+  KnowledgeEvidence,
+  KnowledgeFeedbackResult,
+  KnowledgeSearchHit,
+  KnowledgeStats,
+  PlaybookInfo,
+  ResourceInfo,
+  SessionInfo,
+  SessionMessage,
+  SessionStatus,
+  TaskInfo,
+  TaskStatus,
+  TaxonomyInfo,
+  UserInfo,
+  UploadInfo,
+  UserRole,
+  UserStatus,
+  WorkspaceInfo,
+} from "@workbench/shared";
+
+const now = () => new Date().toISOString();
+
+export class NotFoundError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "NotFoundError";
+  }
+}
+
+/** State conflict (e.g. publishing over an already superseded entry). */
+export class ConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ConflictError";
+  }
+}
+
+/** Every lookup is scoped by workspaceId — no cross-workspace reads are possible here. */
+export class Repository {
+  constructor(private readonly w: WorkbenchDatabase) {}
+
+  createWorkspace(id: string, name: string): WorkspaceInfo {
+    const row = { id, name, createdAt: now() };
+    this.w.db.insert(workspaces).values(row).run();
+    return row;
+  }
+
+  getWorkspace(id: string): WorkspaceInfo | null {
+    const found = this.w.db.select().from(workspaces).where(eq(workspaces.id, id)).get();
+    return found ?? null;
+  }
+
+  listWorkspaces(): WorkspaceInfo[] {
+    return this.w.db.select().from(workspaces).all();
+  }
+
+  ensureDefaultWorkspace(id: string, name: string): WorkspaceInfo {
+    const existing = this.getWorkspace(id);
+    return existing ?? this.createWorkspace(id, name);
+  }
+
+  createUserAccount(input: {
+    id?: string;
+    username: string;
+    displayName: string;
+    passwordHash: string;
+    role?: UserRole;
+    mustChangePassword?: boolean;
+  }): UserInfo {
+    const row = {
+      id: input.id ?? crypto.randomUUID(),
+      username: input.username,
+      displayName: input.displayName,
+      passwordHash: input.passwordHash,
+      role: input.role ?? ("member" as UserRole),
+      status: "active" as UserStatus,
+      mustChangePassword: input.mustChangePassword ? 1 : 0,
+      createdAt: now(),
+    };
+    this.w.db.insert(users).values(row).run();
+    return toUserInfo(row);
+  }
+
+  getUserByUsername(username: string): UserRow | null {
+    return this.w.db.select().from(users).where(eq(users.username, username)).get() ?? null;
+  }
+
+  getUserById(id: string): UserRow | null {
+    return this.w.db.select().from(users).where(eq(users.id, id)).get() ?? null;
+  }
+
+  listUsers(): UserInfo[] {
+    return this.w.db.select().from(users).orderBy(desc(users.createdAt)).all().map(toUserInfo);
+  }
+
+  countAdmins(): number {
+    return this.w.db.select().from(users).where(and(eq(users.role, "admin"), eq(users.status, "active"))).all().length;
+  }
+
+  updateUser(
+    id: string,
+    patch: Partial<Pick<UserRow, "displayName" | "role" | "status" | "passwordHash" | "mustChangePassword">>,
+  ): UserInfo {
+    const existing = this.getUserById(id);
+    if (!existing) throw new NotFoundError(`User ${id} not found`);
+    this.w.db.update(users).set(patch).where(eq(users.id, id)).run();
+    return toUserInfo(this.getUserById(id)!);
+  }
+
+  createAuthSession(input: { tokenHash: string; userId: string; expiresAt: string }): void {
+    this.w.db
+      .insert(authSessions)
+      .values({ tokenHash: input.tokenHash, userId: input.userId, createdAt: now(), expiresAt: input.expiresAt })
+      .run();
+  }
+
+  getAuthSession(tokenHash: string): AuthSessionRow | null {
+    return this.w.db.select().from(authSessions).where(eq(authSessions.tokenHash, tokenHash)).get() ?? null;
+  }
+
+  deleteAuthSession(tokenHash: string): void {
+    this.w.db.delete(authSessions).where(eq(authSessions.tokenHash, tokenHash)).run();
+  }
+
+  deleteUserAuthSessions(userId: string): void {
+    this.w.db.delete(authSessions).where(eq(authSessions.userId, userId)).run();
+  }
+
+  deleteExpiredAuthSessions(): void {
+    this.w.sqlite.prepare("DELETE FROM auth_sessions WHERE expires_at <= ?").run(now());
+  }
+
+  listSessions(workspaceId: string, userId?: string): SessionInfo[] {
+    const conditions = [eq(agentSessions.workspaceId, workspaceId)];
+    // Team mode: members see only their own sessions; admins call without userId.
+    if (userId) conditions.push(eq(agentSessions.userId, userId));
+    return this.w.db
+      .select()
+      .from(agentSessions)
+      .where(and(...conditions))
+      .orderBy(desc(agentSessions.updatedAt))
+      .all()
+      .map(toSessionInfo);
+  }
+
+  getSession(workspaceId: string, sessionId: string): SessionInfo {
+    const row = this.w.db
+      .select()
+      .from(agentSessions)
+      .where(and(eq(agentSessions.workspaceId, workspaceId), eq(agentSessions.id, sessionId)))
+      .get();
+    if (!row) throw new NotFoundError(`Session ${sessionId} not found in workspace ${workspaceId}`);
+    return toSessionInfo(row);
+  }
+
+  getSessionRow(workspaceId: string, sessionId: string): AgentSessionRow {
+    this.getSession(workspaceId, sessionId);
+    return this.w.db
+      .select()
+      .from(agentSessions)
+      .where(and(eq(agentSessions.workspaceId, workspaceId), eq(agentSessions.id, sessionId)))
+      .get()!;
+  }
+
+  createSession(input: {
+    id: string;
+    workspaceId: string;
+    userId?: string | null;
+    capabilityId?: string | null;
+    name?: string | null;
+    cwd: string;
+    agentProfileId?: string | null;
+  }): SessionInfo {
+    const timestamp = now();
+    const row = {
+      id: input.id,
+      workspaceId: input.workspaceId,
+      userId: input.userId ?? null,
+      capabilityId: input.capabilityId ?? null,
+      name: input.name ?? null,
+      status: "idle" as SessionStatus,
+      currentModel: null,
+      agentProfileId: input.agentProfileId ?? null,
+      sessionFile: null,
+      cwd: input.cwd,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    this.w.db.insert(agentSessions).values(row).run();
+    return toSessionInfo(row);
+  }
+
+  updateSession(
+    workspaceId: string,
+    sessionId: string,
+    patch: Partial<Pick<AgentSessionRow, "status" | "currentModel" | "sessionFile" | "name" | "cwd">>,
+  ): SessionInfo {
+    this.getSession(workspaceId, sessionId);
+    this.w.db
+      .update(agentSessions)
+      .set({ ...patch, updatedAt: now() })
+      .where(and(eq(agentSessions.workspaceId, workspaceId), eq(agentSessions.id, sessionId)))
+      .run();
+    return this.getSession(workspaceId, sessionId);
+  }
+
+  archiveSession(workspaceId: string, sessionId: string): SessionInfo {
+    return this.updateSession(workspaceId, sessionId, { status: "archived" });
+  }
+
+  /** Hard delete: removes tasks, audit rows and the session metadata row. */
+  deleteSession(workspaceId: string, sessionId: string): void {
+    this.getSession(workspaceId, sessionId);
+    this.w.db.transaction((tx) => {
+      tx.delete(tasks).where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.sessionId, sessionId))).run();
+      tx.delete(auditLogs).where(and(eq(auditLogs.workspaceId, workspaceId), eq(auditLogs.resourceId, sessionId))).run();
+      tx
+        .delete(agentSessions)
+        .where(and(eq(agentSessions.workspaceId, workspaceId), eq(agentSessions.id, sessionId)))
+        .run();
+    });
+  }
+
+  listTasks(workspaceId: string, sessionId?: string): TaskInfo[] {
+    const conditions = [eq(tasks.workspaceId, workspaceId)];
+    if (sessionId) conditions.push(eq(tasks.sessionId, sessionId));
+    return this.w.db
+      .select()
+      .from(tasks)
+      .where(and(...conditions))
+      .orderBy(desc(tasks.updatedAt))
+      .all()
+      .map(toTaskInfo);
+  }
+
+  getTask(workspaceId: string, taskId: string): TaskInfo {
+    const row = this.w.db
+      .select()
+      .from(tasks)
+      .where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.id, taskId)))
+      .get();
+    if (!row) throw new NotFoundError(`Task ${taskId} not found in workspace ${workspaceId}`);
+    return toTaskInfo(row);
+  }
+
+  createTask(input: {
+    id: string;
+    workspaceId: string;
+    sessionId: string | null;
+    kind: string;
+    input: string;
+  }): TaskInfo {
+    const timestamp = now();
+    const row = {
+      id: input.id,
+      workspaceId: input.workspaceId,
+      sessionId: input.sessionId,
+      kind: input.kind,
+      status: "pending" as TaskStatus,
+      input: input.input,
+      error: null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    this.w.db.insert(tasks).values(row).run();
+    return toTaskInfo(row);
+  }
+
+  updateTask(workspaceId: string, taskId: string, status: TaskStatus, error?: string | null): TaskInfo {
+    this.getTask(workspaceId, taskId);
+    this.w.db
+      .update(tasks)
+      .set({ status, error: error ?? null, updatedAt: now() })
+      .where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.id, taskId)))
+      .run();
+    return this.getTask(workspaceId, taskId);
+  }
+
+  listAgentProfiles(workspaceId: string): AgentProfileInfo[] {
+    return this.w.db
+      .select()
+      .from(agentProfiles)
+      .where(eq(agentProfiles.workspaceId, workspaceId))
+      .all()
+      .map(toAgentProfileInfo);
+  }
+
+  getAgentProfile(workspaceId: string, profileId: string): AgentProfileInfo | null {
+    const row = this.w.db
+      .select()
+      .from(agentProfiles)
+      .where(and(eq(agentProfiles.workspaceId, workspaceId), eq(agentProfiles.id, profileId)))
+      .get();
+    return row ? toAgentProfileInfo(row) : null;
+  }
+
+  upsertAgentProfile(input: {
+    id: string;
+    workspaceId: string;
+    name: string;
+    modelProvider?: string | null;
+    modelId?: string | null;
+    tools?: string[];
+    skills?: string[];
+    systemPrompt?: string | null;
+  }): AgentProfileInfo {
+    this.w.db
+      .insert(agentProfiles)
+      .values({
+        id: input.id,
+        workspaceId: input.workspaceId,
+        name: input.name,
+        description: null,
+        modelProvider: input.modelProvider ?? null,
+        modelId: input.modelId ?? null,
+        toolsJson: JSON.stringify(input.tools ?? []),
+        skillsJson: JSON.stringify(input.skills ?? []),
+        systemPrompt: input.systemPrompt ?? null,
+      })
+      .onConflictDoUpdate({
+        target: [agentProfiles.workspaceId, agentProfiles.id],
+        set: {
+          name: input.name,
+          modelProvider: input.modelProvider ?? null,
+          modelId: input.modelId ?? null,
+          toolsJson: JSON.stringify(input.tools ?? []),
+          skillsJson: JSON.stringify(input.skills ?? []),
+          systemPrompt: input.systemPrompt ?? null,
+        },
+      })
+      .run();
+    return this.getAgentProfile(input.workspaceId, input.id)!;
+  }
+
+  ensureDefaultProfile(workspaceId: string): AgentProfileInfo {
+    const id = "default";
+    const existing = this.getAgentProfile(workspaceId, id);
+    if (existing) return existing;
+    this.w.db
+      .insert(agentProfiles)
+      .values({
+        id,
+        workspaceId,
+        name: "Default",
+        description: "Stage 1 baseline profile",
+        modelProvider: null,
+        modelId: null,
+        toolsJson: "[]",
+        skillsJson: "[]",
+      })
+      .onConflictDoNothing()
+      .run();
+    return this.getAgentProfile(workspaceId, id)!;
+  }
+
+  createCapability(input: {
+    id: string;
+    workspaceId: string;
+    name: string;
+    description?: string | null;
+    icon?: string | null;
+    category?: string | null;
+    profileId: string;
+    intro?: string | null;
+    examples?: string[];
+    sortOrder?: number;
+  }): CapabilityInfo {
+    const timestamp = now();
+    this.w.db
+      .insert(capabilities)
+      .values({
+        id: input.id,
+        workspaceId: input.workspaceId,
+        name: input.name,
+        description: input.description ?? null,
+        icon: input.icon ?? null,
+        category: input.category ?? null,
+        profileId: input.profileId,
+        intro: input.intro ?? null,
+        examplesJson: JSON.stringify(input.examples ?? []),
+        status: "draft",
+        sortOrder: input.sortOrder ?? 0,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      })
+      .run();
+    return this.getCapability(input.id)!;
+  }
+
+  getCapability(id: string): CapabilityInfo | null {
+    const row = this.w.db.select().from(capabilities).where(eq(capabilities.id, id)).get();
+    return row ? toCapabilityInfo(row) : null;
+  }
+
+  listCapabilities(workspaceId: string, status?: CapabilityInfo["status"]): CapabilityInfo[] {
+    const conditions = [eq(capabilities.workspaceId, workspaceId)];
+    if (status) conditions.push(eq(capabilities.status, status));
+    return this.w.db
+      .select()
+      .from(capabilities)
+      .where(and(...conditions))
+      .orderBy(capabilities.sortOrder, capabilities.createdAt)
+      .all()
+      .map(toCapabilityInfo);
+  }
+
+  updateCapability(
+    id: string,
+    patch: Partial<{
+      name: string;
+      description: string | null;
+      icon: string | null;
+      category: string | null;
+      profileId: string;
+      intro: string | null;
+      examples: string[];
+      status: CapabilityInfo["status"];
+      sortOrder: number;
+    }>,
+  ): CapabilityInfo {
+    if (!this.getCapability(id)) throw new NotFoundError(`Capability ${id} not found`);
+    const { examples, ...rest } = patch;
+    this.w.db
+      .update(capabilities)
+      .set({ ...rest, ...(examples ? { examplesJson: JSON.stringify(examples) } : {}), updatedAt: now() })
+      .where(eq(capabilities.id, id))
+      .run();
+    return this.getCapability(id)!;
+  }
+
+  deleteCapability(id: string): void {
+    if (!this.getCapability(id)) throw new NotFoundError(`Capability ${id} not found`);
+    this.w.db.delete(capabilities).where(eq(capabilities.id, id)).run();
+  }
+
+  createPlaybook(input: {
+    id: string;
+    workspaceId: string;
+    title: string;
+    symptom?: string | null;
+    scope?: string | null;
+    rootCause?: string | null;
+    steps?: string[];
+    solution?: string | null;
+    commands?: string | null;
+    notes?: string | null;
+    product?: string | null;
+    category?: string | null;
+    tags?: string[];
+    errorCodes?: string[];
+    version?: number;
+    supersedesId?: string | null;
+    supersededBy?: string | null;
+    evidence?: KnowledgeEvidence | null;
+    publishedAt?: string | null;
+    lastVerifiedAt?: string | null;
+    usageCount?: number;
+    helpfulCount?: number;
+    notHelpfulCount?: number;
+    status?: PlaybookInfo["status"];
+    createdBy?: string | null;
+    sourceSessionId?: string | null;
+  }): PlaybookInfo {
+    const timestamp = now();
+    this.w.db
+      .insert(playbooks)
+      .values({
+        id: input.id,
+        workspaceId: input.workspaceId,
+        title: input.title,
+        symptom: input.symptom ?? null,
+        scope: input.scope ?? null,
+        rootCause: input.rootCause ?? null,
+        stepsJson: JSON.stringify(input.steps ?? []),
+        solution: input.solution ?? null,
+        commands: input.commands ?? null,
+        notes: input.notes ?? null,
+        product: input.product ?? null,
+        category: input.category ?? null,
+        tagsJson: JSON.stringify(input.tags ?? []),
+        errorCodesJson: JSON.stringify(input.errorCodes ?? []),
+        version: input.version ?? 1,
+        supersedesId: input.supersedesId ?? null,
+        supersededBy: input.supersededBy ?? null,
+        evidenceJson: input.evidence ? JSON.stringify(input.evidence) : null,
+        publishedAt: input.publishedAt ?? (input.status === "published" ? timestamp : null),
+        lastVerifiedAt: input.lastVerifiedAt ?? null,
+        usageCount: input.usageCount ?? 0,
+        helpfulCount: input.helpfulCount ?? 0,
+        notHelpfulCount: input.notHelpfulCount ?? 0,
+        status: input.status ?? "draft",
+        createdBy: input.createdBy ?? null,
+        sourceSessionId: input.sourceSessionId ?? null,
+        reviewNote: null,
+        reviewedBy: null,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      })
+      .run();
+    return this.getPlaybook(input.workspaceId, input.id)!;
+  }
+
+  getPlaybook(workspaceId: string, id: string): PlaybookInfo | null {
+    const row = this.w.db
+      .select()
+      .from(playbooks)
+      .where(and(eq(playbooks.workspaceId, workspaceId), eq(playbooks.id, id)))
+      .get();
+    return row ? toPlaybookInfo(row) : null;
+  }
+
+  listPlaybooks(filter: { workspaceId?: string; status?: PlaybookInfo["status"]; createdBy?: string }): PlaybookInfo[] {
+    const conditions = [];
+    if (filter.workspaceId) conditions.push(eq(playbooks.workspaceId, filter.workspaceId));
+    if (filter.status) conditions.push(eq(playbooks.status, filter.status));
+    if (filter.createdBy) conditions.push(eq(playbooks.createdBy, filter.createdBy));
+    const query = conditions.length ? this.w.db.select().from(playbooks).where(and(...conditions)) : this.w.db.select().from(playbooks);
+    return query.orderBy(desc(playbooks.updatedAt)).all().map(toPlaybookInfo);
+  }
+
+  updatePlaybook(
+    workspaceId: string,
+    id: string,
+    patch: Partial<{
+      title: string;
+      symptom: string | null;
+      scope: string | null;
+      rootCause: string | null;
+      steps: string[];
+      solution: string | null;
+      commands: string | null;
+      notes: string | null;
+      product: string | null;
+      category: string | null;
+      tags: string[];
+      errorCodes: string[];
+      version: number;
+      supersedesId: string | null;
+      supersededBy: string | null;
+      evidence: KnowledgeEvidence | null;
+      publishedAt: string | null;
+      lastVerifiedAt: string | null;
+      usageCount: number;
+      helpfulCount: number;
+      notHelpfulCount: number;
+      status: PlaybookInfo["status"];
+      reviewNote: string | null;
+      reviewedBy: string | null;
+    }>,
+  ): PlaybookInfo {
+    if (!this.getPlaybook(workspaceId, id)) throw new NotFoundError(`Playbook ${id} not found`);
+    const { steps, tags, errorCodes, evidence, ...rest } = patch;
+    this.w.db
+      .update(playbooks)
+      .set({
+        ...rest,
+        ...(steps ? { stepsJson: JSON.stringify(steps) } : {}),
+        ...(tags ? { tagsJson: JSON.stringify(tags) } : {}),
+        ...(errorCodes ? { errorCodesJson: JSON.stringify(errorCodes) } : {}),
+        ...(evidence !== undefined ? { evidenceJson: evidence ? JSON.stringify(evidence) : null } : {}),
+        updatedAt: now(),
+      })
+      .where(and(eq(playbooks.workspaceId, workspaceId), eq(playbooks.id, id)))
+      .run();
+    return this.getPlaybook(workspaceId, id)!;
+  }
+
+  /**
+   * Ranked knowledge search over the trigram FTS index. BM25 weights put the
+   * strongest rank on exact error codes and titles. Tokens shorter than three
+   * characters (common Chinese words) fall back to LIKE because trigram needs
+   * at least three characters.
+   */
+  searchKnowledge(
+    workspaceId: string,
+    query: string,
+    options: { limit?: number; product?: string | null; category?: string | null } = {},
+  ): KnowledgeSearchHit[] {
+    const limit = Math.min(Math.max(options.limit ?? 5, 1), 20);
+    const normalized = normalizeSearchText(query);
+    const baseTokens = normalized.split(/[\s,，、;；:：|]+/).filter(Boolean).slice(0, 8);
+    const filters = ["p.workspace_id = ?", "p.status = 'published'"];
+    const filterParams: unknown[] = [workspaceId];
+    if (options.product) {
+      filters.push("p.product = ?");
+      filterParams.push(options.product);
+    }
+    if (options.category) {
+      filters.push("p.category = ?");
+      filterParams.push(options.category);
+    }
+    const select = `p.id, p.title, p.product, p.category, p.symptom, p.updated_at, p.version,
+      p.error_codes_json, p.root_cause, p.steps_json, p.solution, p.tags_json,
+      p.usage_count, p.helpful_count, p.not_helpful_count`;
+
+    if (!baseTokens.length) {
+      const rows = this.w.sqlite
+        .prepare(`SELECT ${select} FROM playbooks p WHERE ${filters.join(" AND ")} ORDER BY p.updated_at DESC LIMIT ?`)
+        .all(...filterParams, limit) as KnowledgeSearchRow[];
+      return toSearchHits(rows, []);
+    }
+
+    // Alias expansion: if the query mentions a product/category alias, add the
+    // canonical term so entries indexed under the official name still match.
+    const aliasTokens: string[] = [];
+    for (const item of this.listTaxonomy(workspaceId)) {
+      const names = [item.name, ...item.aliases];
+      if (names.some((name) => normalized.includes(name.toLowerCase()))) aliasTokens.push(item.name);
+    }
+    const tokens = [...new Set([...baseTokens, ...aliasTokens])].slice(0, 10);
+
+    const rows = new Map<string, KnowledgeSearchRow>();
+    const ftsTokens = tokens.filter((token) => token.length >= 3);
+    if (ftsTokens.length) {
+      const match = ftsTokens.map((token) => `"${token.replace(/"/g, '""')}"`).join(" OR ");
+      const sql = `SELECT ${select},
+          bm25(playbooks_fts, 5.0, 4.0, 3.0, 3.0, 5.0, 2.0, 2.0, 2.0, 1.0) AS rank,
+          snippet(playbooks_fts, -1, '【', '】', '…', 12) AS snippet
+        FROM playbooks_fts
+        JOIN playbooks p ON p.id = playbooks_fts.playbook_id
+        WHERE playbooks_fts MATCH ? AND ${filters.join(" AND ")}
+        ORDER BY rank ASC
+        LIMIT ?`;
+      try {
+        for (const row of this.w.sqlite.prepare(sql).all(match, ...filterParams, limit) as KnowledgeSearchRow[]) {
+          rows.set(row.id, row);
+        }
+      } catch {
+        // Malformed MATCH expressions fall back to LIKE below.
+      }
+    }
+
+    if (rows.size < limit) {
+      const shortTokens = tokens.filter((token) => token.length < 3);
+      const fallbackTokens = rows.size === 0 ? tokens : shortTokens;
+      if (fallbackTokens.length) {
+        const clauses = fallbackTokens.map(
+          () => `(p.title LIKE ? OR p.symptom LIKE ? OR p.product LIKE ? OR p.category LIKE ?
+            OR p.error_codes_json LIKE ? OR p.tags_json LIKE ? OR p.root_cause LIKE ?
+            OR p.steps_json LIKE ? OR p.solution LIKE ?)`,
+        );
+        const likes = fallbackTokens.flatMap((token) => Array(9).fill(`%${token}%`));
+        const sql = `SELECT ${select} FROM playbooks p
+          WHERE ${filters.join(" AND ")} AND (${clauses.join(" OR ")})
+          ORDER BY p.updated_at DESC
+          LIMIT ?`;
+        try {
+          for (const row of this.w.sqlite.prepare(sql).all(...filterParams, ...likes, limit) as KnowledgeSearchRow[]) {
+            if (!rows.has(row.id)) rows.set(row.id, row);
+          }
+        } catch {
+          // Keep whatever FTS returned.
+        }
+      }
+    }
+
+    return toSearchHits([...rows.values()].slice(0, limit), tokens);
+  }
+
+  /** Full records in ranked order; used by the reviewer's similar history. */
+  searchPlaybooks(workspaceId: string, query: string, limit = 10): PlaybookInfo[] {
+    return this.searchKnowledge(workspaceId, query, { limit })
+      .map((hit) => this.getPlaybook(workspaceId, hit.id))
+      .filter((playbook): playbook is PlaybookInfo => Boolean(playbook));
+  }
+
+  /**
+   * Publish a pending/rejected submission. Replace mode supersedes an existing
+   * published entry in one transaction; ops only ever see the new published row.
+   */
+  publishPlaybook(input: {
+    workspaceId: string;
+    id: string;
+    product: string;
+    category: string;
+    tags?: string[];
+    errorCodes?: string[];
+    mode: "new" | "replace";
+    supersedesId?: string | null;
+    reviewedBy?: string | null;
+    reviewNote?: string | null;
+  }): PlaybookInfo {
+    const current = this.getPlaybook(input.workspaceId, input.id);
+    if (!current) throw new NotFoundError(`Playbook ${input.id} not found`);
+    if (current.status === "published" || current.status === "superseded") {
+      throw new ConflictError(`Playbook ${input.id} is already ${current.status}`);
+    }
+    const timestamp = now();
+    if (input.mode === "replace") {
+      if (!input.supersedesId) throw new ConflictError("supersedesId is required for replace");
+      const target = this.getPlaybook(input.workspaceId, input.supersedesId);
+      if (!target) throw new NotFoundError(`Playbook ${input.supersedesId} not found`);
+      if (target.status !== "published") throw new ConflictError(`Playbook ${target.id} is not published`);
+      if (target.id === current.id) throw new ConflictError("A playbook cannot supersede itself");
+      const version = target.version + 1;
+      this.w.sqlite.transaction(() => {
+        this.updatePlaybook(input.workspaceId, target.id, { status: "superseded", supersededBy: current.id });
+        this.updatePlaybook(input.workspaceId, current.id, {
+          status: "published",
+          product: input.product,
+          category: input.category,
+          tags: input.tags ?? [],
+          errorCodes: input.errorCodes ?? [],
+          version,
+          supersedesId: target.id,
+          supersededBy: null,
+          publishedAt: timestamp,
+          lastVerifiedAt: timestamp,
+          reviewedBy: input.reviewedBy ?? null,
+          reviewNote: input.reviewNote ?? null,
+        });
+      })();
+      return this.getPlaybook(input.workspaceId, input.id)!;
+    }
+    return this.updatePlaybook(input.workspaceId, input.id, {
+      status: "published",
+      product: input.product,
+      category: input.category,
+      tags: input.tags ?? [],
+      errorCodes: input.errorCodes ?? [],
+      version: 1,
+      supersedesId: null,
+      supersededBy: null,
+      publishedAt: timestamp,
+      lastVerifiedAt: timestamp,
+      reviewedBy: input.reviewedBy ?? null,
+      reviewNote: input.reviewNote ?? null,
+    });
+  }
+
+  listTaxonomy(workspaceId: string, type?: "product" | "category"): TaxonomyInfo[] {
+    const conditions = [eq(knowledgeTaxonomy.workspaceId, workspaceId)];
+    if (type) conditions.push(eq(knowledgeTaxonomy.type, type));
+    return this.w.db
+      .select()
+      .from(knowledgeTaxonomy)
+      .where(and(...conditions))
+      .orderBy(knowledgeTaxonomy.sortOrder, knowledgeTaxonomy.name)
+      .all()
+      .map(toTaxonomyInfo);
+  }
+
+  getTaxonomy(workspaceId: string, id: string): TaxonomyInfo | null {
+    const row = this.w.db
+      .select()
+      .from(knowledgeTaxonomy)
+      .where(and(eq(knowledgeTaxonomy.workspaceId, workspaceId), eq(knowledgeTaxonomy.id, id)))
+      .get();
+    return row ? toTaxonomyInfo(row) : null;
+  }
+
+  createTaxonomy(input: {
+    id: string;
+    workspaceId: string;
+    type: "product" | "category";
+    name: string;
+    aliases?: string[];
+    sortOrder?: number;
+  }): TaxonomyInfo {
+    const timestamp = now();
+    this.w.db
+      .insert(knowledgeTaxonomy)
+      .values({
+        id: input.id,
+        workspaceId: input.workspaceId,
+        type: input.type,
+        name: input.name,
+        aliasesJson: JSON.stringify(input.aliases ?? []),
+        sortOrder: input.sortOrder ?? 0,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      })
+      .run();
+    return this.getTaxonomy(input.workspaceId, input.id)!;
+  }
+
+  updateTaxonomy(
+    workspaceId: string,
+    id: string,
+    patch: Partial<{ name: string; aliases: string[]; sortOrder: number }>,
+  ): TaxonomyInfo {
+    if (!this.getTaxonomy(workspaceId, id)) throw new NotFoundError(`Taxonomy ${id} not found`);
+    const { aliases, ...rest } = patch;
+    this.w.db
+      .update(knowledgeTaxonomy)
+      .set({
+        ...rest,
+        ...(aliases ? { aliasesJson: JSON.stringify(aliases) } : {}),
+        updatedAt: now(),
+      })
+      .where(and(eq(knowledgeTaxonomy.workspaceId, workspaceId), eq(knowledgeTaxonomy.id, id)))
+      .run();
+    return this.getTaxonomy(workspaceId, id)!;
+  }
+
+  deleteTaxonomy(workspaceId: string, id: string): void {
+    if (!this.getTaxonomy(workspaceId, id)) throw new NotFoundError(`Taxonomy ${id} not found`);
+    this.w.db
+      .delete(knowledgeTaxonomy)
+      .where(and(eq(knowledgeTaxonomy.workspaceId, workspaceId), eq(knowledgeTaxonomy.id, id)))
+      .run();
+  }
+
+  /** Record ops feedback and increment the entry counters in one transaction. */
+  createKnowledgeFeedback(input: {
+    workspaceId: string;
+    playbookId: string;
+    userId?: string | null;
+    sessionId?: string | null;
+    helpful: boolean;
+    query?: string | null;
+  }): KnowledgeFeedbackResult {
+    if (!this.getPlaybook(input.workspaceId, input.playbookId)) {
+      throw new NotFoundError(`Playbook ${input.playbookId} not found`);
+    }
+    this.w.sqlite.transaction(() => {
+      this.w.db
+        .insert(knowledgeFeedback)
+        .values({
+          id: crypto.randomUUID(),
+          workspaceId: input.workspaceId,
+          playbookId: input.playbookId,
+          userId: input.userId ?? null,
+          sessionId: input.sessionId ?? null,
+          helpful: input.helpful ? 1 : 0,
+          query: input.query?.trim().slice(0, 200) || null,
+          createdAt: now(),
+        })
+        .run();
+      this.w.sqlite
+        .prepare(`UPDATE playbooks
+          SET usage_count = usage_count + 1,
+              helpful_count = helpful_count + ?,
+              not_helpful_count = not_helpful_count + ?
+          WHERE workspace_id = ? AND id = ?`)
+        .run(input.helpful ? 1 : 0, input.helpful ? 0 : 1, input.workspaceId, input.playbookId);
+    })();
+    const row = this.getPlaybook(input.workspaceId, input.playbookId)!;
+    return {
+      usageCount: row.usageCount,
+      helpfulCount: row.helpfulCount,
+      notHelpfulCount: row.notHelpfulCount,
+    };
+  }
+
+  /** Telemetry for the admin dashboard; empty browse requests are ignored. */
+  recordKnowledgeSearch(input: {
+    workspaceId: string;
+    userId?: string | null;
+    query: string;
+    hitCount: number;
+    topPlaybookId?: string | null;
+  }): void {
+    const query = input.query.trim().slice(0, 200);
+    if (!query) return;
+    this.w.db
+      .insert(knowledgeSearchEvents)
+      .values({
+        id: crypto.randomUUID(),
+        workspaceId: input.workspaceId,
+        userId: input.userId ?? null,
+        query,
+        hitCount: input.hitCount,
+        topPlaybookId: input.topPlaybookId ?? null,
+        createdAt: now(),
+      })
+      .run();
+  }
+
+  /** Published entries not verified in the last N days (or never verified). */
+  listStalePlaybooks(workspaceId: string, days = 180): PlaybookInfo[] {
+    const cutoff = new Date(Date.now() - days * 86_400_000).toISOString();
+    return this.listPlaybooks({ workspaceId, status: "published" }).filter(
+      (playbook) => !playbook.lastVerifiedAt || playbook.lastVerifiedAt < cutoff,
+    );
+  }
+
+  verifyPlaybook(workspaceId: string, id: string): PlaybookInfo {
+    const playbook = this.getPlaybook(workspaceId, id);
+    if (!playbook) throw new NotFoundError(`Playbook ${id} not found`);
+    if (playbook.status !== "published") throw new ConflictError(`Playbook ${id} is not published`);
+    return this.updatePlaybook(workspaceId, id, { lastVerifiedAt: now() });
+  }
+
+  knowledgeStats(workspaceId: string): KnowledgeStats {
+    const count = (sql: string) => (this.w.sqlite.prepare(sql).get(workspaceId) as { n: number }).n;
+    const published = count("SELECT COUNT(*) AS n FROM playbooks WHERE workspace_id = ? AND status = 'published'");
+    const pending = count("SELECT COUNT(*) AS n FROM playbooks WHERE workspace_id = ? AND status = 'pending'");
+    const searches = count("SELECT COUNT(*) AS n FROM knowledge_search_events WHERE workspace_id = ?");
+    const zeroHitSearches = count(
+      "SELECT COUNT(*) AS n FROM knowledge_search_events WHERE workspace_id = ? AND hit_count = 0",
+    );
+    const feedback = count("SELECT COUNT(*) AS n FROM knowledge_feedback WHERE workspace_id = ?");
+    const helpful = count("SELECT COUNT(*) AS n FROM knowledge_feedback WHERE workspace_id = ? AND helpful = 1");
+    const topUnresolved = this.w.sqlite
+      .prepare(`SELECT query, COUNT(*) AS count
+        FROM knowledge_search_events
+        WHERE workspace_id = ? AND hit_count = 0 AND query <> ''
+        GROUP BY query
+        ORDER BY count DESC
+        LIMIT 10`)
+      .all(workspaceId) as Array<{ query: string; count: number }>;
+    return {
+      published,
+      pending,
+      stale: this.listStalePlaybooks(workspaceId).length,
+      searches,
+      zeroHitSearches,
+      hitRate: searches ? Number(((searches - zeroHitSearches) / searches).toFixed(3)) : 0,
+      feedback,
+      helpfulRate: feedback ? Number((helpful / feedback).toFixed(3)) : 0,
+      topUnresolved,
+    };
+  }
+
+  setExtensionEnabled(workspaceId: string, name: string, enabled: boolean, _description?: string): void {
+    this.w.db
+      .insert(extensionConfigs)
+      .values({
+        id: crypto.randomUUID(),
+        workspaceId,
+        name,
+        enabled: enabled ? 1 : 0,
+        configJson: "{}",
+      })
+      .onConflictDoUpdate({
+        target: [extensionConfigs.workspaceId, extensionConfigs.name],
+        set: { enabled: enabled ? 1 : 0 },
+      })
+      .run();
+  }
+
+  listExtensions(workspaceId: string): ResourceInfo[] {
+    return this.w.db
+      .select()
+      .from(extensionConfigs)
+      .where(eq(extensionConfigs.workspaceId, workspaceId))
+      .all()
+      .map((row) => ({
+        name: row.name,
+        description: "Workspace extension",
+        enabled: Boolean(row.enabled),
+        source: "extension" as const,
+      }));
+  }
+
+  createUpload(input: {
+    id: string;
+    workspaceId: string;
+    userId: string;
+    sessionId: string;
+    filename: string;
+    storedPath: string;
+    mimeType: string;
+    sizeBytes: number;
+  }): UploadInfo {
+    const row = { ...input, createdAt: now() };
+    this.w.db.insert(uploads).values(row).run();
+    return row;
+  }
+
+  getUpload(id: string): UploadInfo | null {
+    return this.w.db.select().from(uploads).where(eq(uploads.id, id)).get() ?? null;
+  }
+
+  listUploads(workspaceId: string, sessionId: string): UploadInfo[] {
+    return this.w.db
+      .select()
+      .from(uploads)
+      .where(and(eq(uploads.workspaceId, workspaceId), eq(uploads.sessionId, sessionId)))
+      .orderBy(uploads.createdAt)
+      .all();
+  }
+
+  appendAudit(input: {
+    workspaceId: string;
+    userId?: string | null;
+    action: string;
+    resourceType: string;
+    resourceId?: string | null;
+    detail?: string | null;
+  }): void {
+    this.w.db
+      .insert(auditLogs)
+      .values({
+        id: crypto.randomUUID(),
+        workspaceId: input.workspaceId,
+        userId: input.userId ?? null,
+        action: input.action,
+        resourceType: input.resourceType,
+        resourceId: input.resourceId ?? null,
+        detail: input.detail ?? null,
+        createdAt: now(),
+      })
+      .run();
+  }
+
+  listAudit(workspaceId: string, limit = 50): AuditLogInfo[] {
+    return this.w.db
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.workspaceId, workspaceId))
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(limit)
+      .all()
+      .map((row) => ({ ...row }));
+  }
+}
+
+function toSessionInfo(row: AgentSessionRow): SessionInfo {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    userId: row.userId,
+    capabilityId: row.capabilityId,
+    name: row.name,
+    status: row.status as SessionStatus,
+    currentModel: row.currentModel,
+    agentProfileId: row.agentProfileId,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function toUserInfo(row: UserRow): UserInfo {
+  return {
+    id: row.id,
+    username: row.username ?? "",
+    displayName: row.displayName,
+    role: row.role as UserRole,
+    status: row.status as UserStatus,
+    mustChangePassword: Boolean(row.mustChangePassword),
+    createdAt: row.createdAt,
+  };
+}
+
+function toTaskInfo(row: TaskRow): TaskInfo {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    sessionId: row.sessionId,
+    kind: row.kind as TaskInfo["kind"],
+    status: row.status as TaskStatus,
+    input: row.input,
+    error: row.error,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function toAgentProfileInfo(row: AgentProfileRow): AgentProfileInfo {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    modelProvider: row.modelProvider,
+    modelId: row.modelId,
+    tools: safeParseArray(row.toolsJson),
+    skills: safeParseArray(row.skillsJson),
+    systemPrompt: row.systemPrompt,
+  };
+}
+
+function toCapabilityInfo(row: CapabilityRow): CapabilityInfo {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    name: row.name,
+    description: row.description,
+    icon: row.icon,
+    category: row.category,
+    profileId: row.profileId,
+    intro: row.intro,
+    examples: safeParseArray(row.examplesJson),
+    status: row.status as CapabilityInfo["status"],
+    sortOrder: row.sortOrder,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function toPlaybookInfo(row: PlaybookRow): PlaybookInfo {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    title: row.title,
+    symptom: row.symptom,
+    scope: row.scope,
+    rootCause: row.rootCause,
+    steps: safeParseArray(row.stepsJson),
+    solution: row.solution,
+    commands: row.commands,
+    notes: row.notes,
+    product: row.product,
+    category: row.category,
+    tags: safeParseArray(row.tagsJson),
+    errorCodes: safeParseArray(row.errorCodesJson),
+    version: row.version,
+    supersedesId: row.supersedesId,
+    supersededBy: row.supersededBy,
+    evidence: safeParseEvidence(row.evidenceJson),
+    publishedAt: row.publishedAt,
+    lastVerifiedAt: row.lastVerifiedAt,
+    usageCount: row.usageCount,
+    helpfulCount: row.helpfulCount,
+    notHelpfulCount: row.notHelpfulCount,
+    status: row.status as PlaybookInfo["status"],
+    createdBy: row.createdBy,
+    sourceSessionId: row.sourceSessionId,
+    reviewNote: row.reviewNote,
+    reviewedBy: row.reviewedBy,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function safeParseArray(value: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function safeParseEvidence(value: string | null): KnowledgeEvidence | null {
+  if (!value) return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return parsed && typeof parsed === "object" ? (parsed as KnowledgeEvidence) : null;
+  } catch {
+    return null;
+  }
+}
+
+function toTaxonomyInfo(row: KnowledgeTaxonomyRow): TaxonomyInfo {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    type: row.type as TaxonomyInfo["type"],
+    name: row.name,
+    aliases: safeParseArray(row.aliasesJson),
+    sortOrder: row.sortOrder,
+  };
+}
+
+interface KnowledgeSearchRow {
+  id: string;
+  title: string;
+  product: string | null;
+  category: string | null;
+  symptom: string | null;
+  updated_at: string;
+  version: number;
+  error_codes_json: string;
+  root_cause: string | null;
+  steps_json: string | null;
+  solution: string | null;
+  tags_json: string | null;
+  usage_count: number;
+  helpful_count: number;
+  not_helpful_count: number;
+  rank?: number;
+  snippet?: string;
+}
+
+function normalizeSearchText(value: string): string {
+  return value
+    .replace(/[\uFF01-\uFF5E]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xFEE0))
+    .replace(/\u3000/g, " ")
+    .toLowerCase()
+    .trim();
+}
+
+function toSearchHits(rows: KnowledgeSearchRow[], tokens: string[]): KnowledgeSearchHit[] {
+  const scored = rows.map((row) => {
+    const fields: Array<[string, string]> = [
+      ["标题", row.title],
+      ["现象", row.symptom ?? ""],
+      ["产品", row.product ?? ""],
+      ["分类", row.category ?? ""],
+      ["错误码", safeParseArray(row.error_codes_json).join(" ")],
+      ["根因", row.root_cause ?? ""],
+      ["步骤", row.steps_json ?? ""],
+      ["方案", row.solution ?? ""],
+      ["标签", safeParseArray(row.tags_json ?? "[]").join(" ")],
+    ];
+    const matchedFields = fields
+      .filter(([, value]) => tokens.some((token) => value.toLowerCase().includes(token.toLowerCase())))
+      .map(([label]) => label);
+    const feedbackTotal = row.helpful_count + row.not_helpful_count;
+    const feedbackRatio = feedbackTotal ? row.helpful_count / feedbackTotal : 0.5;
+    const confidence = Math.min(1, feedbackTotal / 5);
+    const feedbackBoost = 1 + (feedbackRatio - 0.5) * 0.2 * confidence;
+    const base = row.rank !== undefined
+      ? Math.max(0, -row.rank)
+      : Math.min(0.9, 0.3 + matchedFields.length * 0.1);
+    return { row, matchedFields, adjusted: base * feedbackBoost };
+  });
+  const maxAdjusted = Math.max(...scored.map((item) => item.adjusted), 1e-9);
+  return scored
+    .sort((left, right) => right.adjusted - left.adjusted)
+    .map(({ row, matchedFields, adjusted }) => ({
+      id: row.id,
+      title: row.title,
+      product: row.product,
+      category: row.category,
+      symptom: row.symptom,
+      snippet: row.snippet?.trim() || (row.symptom ?? row.title).slice(0, 160),
+      score: Number((adjusted / maxAdjusted).toFixed(3)),
+      matchedFields,
+      updatedAt: row.updated_at,
+      version: row.version,
+    }));
+}
+
+export type { SessionMessage };

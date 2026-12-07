@@ -1,0 +1,7 @@
+{
+  "name": "audit-logger",
+  "version": "0.1.0",
+  "description": "Logs tool execution events to stderr for debugging. Example extension for Stage 1.",
+  "entry": "index.ts",
+  "defaultEnabled": false
+}

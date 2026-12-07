@@ -1,0 +1,7 @@
+{
+  "name": "protected-paths",
+  "version": "0.1.0",
+  "description": "Blocks write/edit to sensitive paths (.env, .git, node_modules, private keys).",
+  "entry": "index.ts",
+  "defaultEnabled": true
+}

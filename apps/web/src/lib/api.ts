@@ -1,0 +1,268 @@
+"use client";
+
+import type {
+  AgentProfileInfo, AppAgentEvent, AuthMeInfo, CapabilityDetail, ExtensionDescriptor, SessionInfo,
+  SkillDescriptor, TaskInfo, UploadInfo, UserInfo, WorkspaceInfo, SessionMessage, PlaybookInfo,
+  KnowledgeEvidence, KnowledgeFeedbackResult, KnowledgeSearchHit, KnowledgeSimilarMatch,
+  KnowledgeStats, TaxonomyInfo,
+} from "@workbench/shared";
+
+/** Active workspace: dev default until /auth/me resolves the principal's workspace. */
+let WORKSPACE_ID = process.env.NEXT_PUBLIC_WORKSPACE_ID ?? "default";
+
+export function setActiveWorkspace(id: string): void {
+  WORKSPACE_ID = id;
+}
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+export interface CapabilityInput {
+  name: string;
+  description?: string | null;
+  icon?: string | null;
+  category?: string | null;
+  intro?: string | null;
+  examples?: string[];
+  sortOrder?: number;
+  profile?: {
+    modelProvider?: string | null;
+    modelId?: string | null;
+    tools?: string[];
+    skills?: string[];
+    systemPrompt?: string | null;
+  };
+}
+
+async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  // Fastify rejects an empty body when Content-Type is application/json.
+  // Only set it when we actually send a body.
+  const headers: Record<string, string> = {
+    "x-workspace-id": WORKSPACE_ID,
+    ...(init?.headers as Record<string, string> | undefined ?? {}),
+  };
+  if (init?.body != null) headers["Content-Type"] = "application/json";
+  const response = await fetch(`/api${path}`, {
+    ...init,
+    headers,
+    credentials: "include",
+    cache: "no-store",
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new ApiError((payload as { error?: string }).error ?? `HTTP ${response.status}`, response.status);
+  return payload as T;
+}
+
+export interface PlaybookInput {
+  title: string;
+  symptom?: string | null;
+  scope?: string | null;
+  rootCause?: string | null;
+  steps?: string[];
+  solution?: string | null;
+  commands?: string | null;
+  notes?: string | null;
+}
+
+export const apiClient = {
+  auth: {
+    me: () => api<AuthMeInfo>("/auth/me"),
+    login: (username: string, password: string) =>
+      api<{ user: UserInfo; teamWorkspaceId: string; devMode: boolean }>("/auth/login", {
+        method: "POST", body: JSON.stringify({ username, password }),
+      }),
+    logout: () => api<{ ok: boolean }>("/auth/logout", { method: "POST", body: "{}" }),
+    changePassword: (oldPassword: string, newPassword: string) =>
+      api<{ mustChangePassword: boolean }>("/auth/change-password", {
+        method: "POST", body: JSON.stringify({ oldPassword, newPassword }),
+      }),
+  },
+  admin: {
+    users: () => api<UserInfo[]>("/admin/users"),
+    createUser: (input: { username: string; displayName: string; role?: string; password?: string }) =>
+      api<{ user: UserInfo; initialPassword?: string }>("/admin/users", {
+        method: "POST", body: JSON.stringify(input),
+      }),
+    updateUser: (id: string, patch: { displayName?: string; role?: string; status?: string; password?: string }) =>
+      api<{ user: UserInfo; initialPassword?: string }>(`/admin/users/${id}`, {
+        method: "PATCH", body: JSON.stringify(patch),
+      }),
+    capabilities: () => api<CapabilityDetail[]>("/admin/capabilities"),
+    createCapability: (input: CapabilityInput) =>
+      api<CapabilityDetail>("/admin/capabilities", { method: "POST", body: JSON.stringify(input) }),
+    updateCapability: (id: string, input: CapabilityInput) =>
+      api<CapabilityDetail>(`/admin/capabilities/${id}`, { method: "PUT", body: JSON.stringify(input) }),
+    setCapabilityStatus: (id: string, status: "published" | "offline" | "draft") =>
+      api<CapabilityDetail>(`/admin/capabilities/${id}/status`, { method: "POST", body: JSON.stringify({ status }) }),
+    deleteCapability: (id: string) =>
+      api<{ deleted: boolean }>(`/admin/capabilities/${id}`, { method: "DELETE" }),
+    skills: () => api<SkillDescriptor[]>("/admin/skills"),
+    playbooks: (status?: string) => api<PlaybookInfo[]>(`/admin/playbooks${status ? `?status=${status}` : ""}`),
+    updatePlaybook: (id: string, input: PlaybookInput) =>
+      api<PlaybookInfo>(`/admin/playbooks/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
+    reviewPlaybook: (id: string, action: "approve" | "reject" | "offline", note?: string) =>
+      api<PlaybookInfo>(`/admin/playbooks/${id}/review`, { method: "POST", body: JSON.stringify({ action, note }) }),
+    similarPlaybooks: (id: string) =>
+      api<KnowledgeSimilarMatch[]>(`/admin/playbooks/${id}/similar`),
+    publishPlaybook: (id: string, input: {
+      mode: "new" | "replace";
+      supersedesId?: string | null;
+      product: string;
+      category: string;
+      tags?: string[];
+      errorCodes?: string[];
+      note?: string;
+    }) =>
+      api<PlaybookInfo>(`/admin/playbooks/${id}/review`, {
+        method: "POST",
+        body: JSON.stringify({ action: "approve", ...input }),
+      }),
+    stalePlaybooks: () => api<PlaybookInfo[]>("/admin/playbooks/stale"),
+    verifyPlaybook: (id: string) =>
+      api<PlaybookInfo>(`/admin/playbooks/${id}/verify`, { method: "POST", body: "{}" }),
+    knowledgeStats: () => api<KnowledgeStats>("/admin/knowledge/stats"),
+    taxonomy: (type?: "product" | "category") =>
+      api<TaxonomyInfo[]>(`/admin/taxonomy${type ? `?type=${type}` : ""}`),
+    createTaxonomy: (input: { type: "product" | "category"; name: string; aliases?: string[]; sortOrder?: number }) =>
+      api<TaxonomyInfo>("/admin/taxonomy", { method: "POST", body: JSON.stringify(input) }),
+    updateTaxonomy: (id: string, input: { name?: string; aliases?: string[]; sortOrder?: number }) =>
+      api<TaxonomyInfo>(`/admin/taxonomy/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
+    deleteTaxonomy: (id: string) =>
+      api<{ deleted: boolean; id: string }>(`/admin/taxonomy/${id}`, { method: "DELETE" }),
+  },
+  playbooks: {
+    create: (sessionId: string, input: PlaybookInput, evidence?: KnowledgeEvidence) =>
+      api<PlaybookInfo>(`/workspaces/${WORKSPACE_ID}/sessions/${sessionId}/playbooks`, {
+        method: "POST",
+        body: JSON.stringify({ ...input, ...(evidence ? { evidence } : {}) }),
+      }),
+    mine: () => api<PlaybookInfo[]>("/playbooks/mine"),
+    search: (q: string, product?: string, category?: string) => {
+      const params = new URLSearchParams({ q });
+      if (product) params.set("product", product);
+      if (category) params.set("category", category);
+      return api<KnowledgeSearchHit[]>(`/playbooks/search?${params.toString()}`);
+    },
+    get: (id: string) => api<PlaybookInfo>(`/playbooks/${id}`),
+    update: (id: string, input: PlaybookInput) =>
+      api<PlaybookInfo>(`/playbooks/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
+    feedback: (id: string, helpful: boolean, query?: string) =>
+      api<KnowledgeFeedbackResult>(`/playbooks/${id}/feedback`, {
+        method: "POST",
+        body: JSON.stringify({ helpful, ...(query ? { query } : {}) }),
+      }),
+  },
+  taxonomy: () => api<TaxonomyInfo[]>("/taxonomy"),
+  capabilities: () => api<CapabilityDetail[]>("/capabilities"),
+  capability: (id: string) => api<CapabilityDetail>(`/capabilities/${id}`),
+  session: (sessionId: string) => api<SessionInfo>(`/workspaces/${WORKSPACE_ID}/sessions/${sessionId}`),
+  health: () => api<{ ok: boolean; tools: string[] }>("/health"),
+  credentials: () => api<{ providers: string[] }>("/credentials"),
+  refreshCredentials: () =>
+    api<{ reloaded: string[] }>("/credentials/refresh", { method: "POST", body: "{}" }),
+  setCredential: (provider: string, key: string) =>
+    api<{ provider: string; configured: boolean }>(`/credentials/${encodeURIComponent(provider)}`, {
+      method: "PUT",
+      body: JSON.stringify({ key }),
+    }),
+  workspaces: () => api<WorkspaceInfo[]>("/workspaces"),
+  sessions: () => api<SessionInfo[]>(`/workspaces/${WORKSPACE_ID}/sessions`),
+  tasks: () => api<TaskInfo[]>(`/workspaces/${WORKSPACE_ID}/tasks`),
+  taskDetail: (taskId: string) => api<TaskInfo & { execution: SessionMessage[] }>(`/workspaces/${WORKSPACE_ID}/tasks/${taskId}`),
+  settings: () => api<Record<string, unknown>>(`/workspaces/${WORKSPACE_ID}/settings`),
+  profiles: () =>
+    api<{ profiles: AgentProfileInfo[] }>(`/workspaces/${WORKSPACE_ID}/settings`).then((s) => s.profiles),
+  updateProfile: (id: string, input: {
+    name: string;
+    modelProvider: string | null;
+    modelId: string | null;
+    tools: string[];
+    skills: string[];
+    systemPrompt?: string | null;
+  }) => api<AgentProfileInfo>(`/workspaces/${WORKSPACE_ID}/profiles/${id}`, {
+    method: "PUT", body: JSON.stringify(input),
+  }),
+  extensions: () => api<ExtensionDescriptor[]>(`/workspaces/${WORKSPACE_ID}/extensions`),
+  toggleExtension: (name: string, enabled: boolean) =>
+    api<{ name: string; enabled: boolean }>(`/workspaces/${WORKSPACE_ID}/extensions/${name}/enabled`, {
+      method: "POST", body: JSON.stringify({ enabled }),
+    }),
+  createSession: (profileId?: string, capabilityId?: string) =>
+    api<SessionInfo>(`/workspaces/${WORKSPACE_ID}/sessions`, {
+      method: "POST",
+      body: JSON.stringify({
+        ...(profileId ? { agentProfileId: profileId } : {}),
+        ...(capabilityId ? { capabilityId } : {}),
+      }),
+    }),
+  renameSession: (sessionId: string, name: string) =>
+    api<SessionInfo>(`/workspaces/${WORKSPACE_ID}/sessions/${sessionId}`, {
+      method: "PATCH", body: JSON.stringify({ name }),
+    }),
+  deleteSession: (sessionId: string, hard = true) =>
+    api<{ deleted?: boolean; status?: string }>(`/workspaces/${WORKSPACE_ID}/sessions/${sessionId}${hard ? "?hard=true" : ""}`, {
+      method: "DELETE",
+    }),
+  history: (sessionId: string) => api<SessionMessage[]>(`/workspaces/${WORKSPACE_ID}/sessions/${sessionId}/history`),
+  send: (sessionId: string, text: string, uploadIds?: string[]) =>
+    api<{ taskId: string; queued: boolean }>(`/workspaces/${WORKSPACE_ID}/sessions/${sessionId}/messages`, {
+      method: "POST",
+      body: JSON.stringify({ text, ...(uploadIds?.length ? { uploadIds } : {}) }),
+    }),
+  upload: (sessionId: string, file: File) =>
+    new Promise<UploadInfo>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error(`读取文件失败：${file.name}`));
+      reader.onload = () => {
+        const dataUrl = String(reader.result);
+        const dataBase64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
+        api<UploadInfo>(`/workspaces/${WORKSPACE_ID}/sessions/${sessionId}/uploads`, {
+          method: "POST",
+          body: JSON.stringify({ filename: file.name, mimeType: file.type, dataBase64 }),
+        }).then(resolve, reject);
+      };
+      reader.readAsDataURL(file);
+    }),
+  uploads: (sessionId: string) => api<UploadInfo[]>(`/workspaces/${WORKSPACE_ID}/sessions/${sessionId}/uploads`),
+  uploadContentUrl: (id: string) => `/api/uploads/${id}/content`,
+  interrupt: (sessionId: string) =>
+    api<{ interrupted: boolean }>(`/workspaces/${WORKSPACE_ID}/sessions/${sessionId}/interrupt`, { method: "POST", body: "{}" }),
+  steer: (sessionId: string, text: string) =>
+    api<{ disposition: "queued" | "handled" }>(`/workspaces/${WORKSPACE_ID}/sessions/${sessionId}/steer`, {
+      method: "POST", body: JSON.stringify({ text }),
+    }),
+};
+
+export function subscribeEvents(
+  sessionId: string,
+  onEvent: (event: AppAgentEvent) => void,
+  onConnectionError?: () => void,
+): () => void {
+  const source = new EventSource(`/api/workspaces/${WORKSPACE_ID}/sessions/${sessionId}/events`);
+  source.onerror = () => onConnectionError?.();
+  const handlers: Array<[string, (event: MessageEvent) => void]> = [];
+  const types = [
+    "agent_started", "agent_completed", "agent_error", "text_delta",
+    "tool_call_started", "tool_call_completed", "tool_call_failed",
+    "session_updated", "execution_interrupted",
+  ];
+  for (const type of types) {
+    const handler = (event: MessageEvent) => {
+      try {
+        onEvent(JSON.parse(event.data) as AppAgentEvent);
+      } catch (error) {
+        console.error("SSE parse error", error);
+      }
+    };
+    source.addEventListener(type, handler as EventListener);
+    handlers.push([type, handler as (event: MessageEvent) => void]);
+  }
+  return () => {
+    for (const [type, handler] of handlers) source.removeEventListener(type, handler as EventListener);
+    source.close();
+  };
+}

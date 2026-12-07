@@ -1,0 +1,7 @@
+{
+  "name": "permission-gate",
+  "version": "0.1.0",
+  "description": "Blocks dangerous bash commands (rm -rf, sudo, chmod/chown 777). Fails closed in non-interactive mode.",
+  "entry": "index.ts",
+  "defaultEnabled": true
+}
