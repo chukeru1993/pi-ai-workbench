@@ -70,7 +70,7 @@ http://服务器IP:3000
 
 1. 停止旧环境服务；
 2. 把旧环境的整个 `data\` 目录复制到本包的 `app\data\`（必须包含 `sessions\`、`uploads\`、`workspaces\`，不能只拷 `workbench.db`）；
-3. 启动服务。数据库中的路径是相对 `WORKBENCH_DATA_ROOT` 存储的，旧版本留下的绝对路径会在启动时自动规范化；
+3. 启动服务。数据库中的路径是相对 `WORKBENCH_DATA_ROOT` 存储的，旧版本留下的绝对路径会在启动时自动规范化；会话 JSONL 里的旧 Skill/项目路径也会同步重写；
 4. 如果只迁移数据库、不拷附件/会话文件，历史会话与附件会显示缺失。
 
 ## 5. sql-generator 技能

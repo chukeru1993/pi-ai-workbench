@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createDatabase } from "@workbench/database";
-import { migrateStoredPaths, resolveStoredPath, toStoredPath } from "./storage-paths.ts";
+import {
+  migrateStoredPaths,
+  resolveStoredPath,
+  rewriteSessionPathReferences,
+  toStoredPath,
+} from "./storage-paths.ts";
 
 describe("storage paths", () => {
   it("stores data-root-relative POSIX paths and resolves them against the current root", () => {
@@ -55,6 +60,58 @@ describe("storage paths", () => {
 
       const second = migrateStoredPaths(database, join(dir, "data"));
       expect(second).toMatchObject({ sessions: 0, uploads: 0 });
+    } finally {
+      database.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("rewrites old skill/data roots inside Pi session JSONL", () => {
+    const dir = mkdtempSync(join(tmpdir(), "workbench-session-paths-test-"));
+    const database = createDatabase({ file: join(dir, "test.db") });
+    try {
+      const now = new Date().toISOString();
+      const sessionFile = join(dir, "data", "sessions", "team", "a.jsonl");
+      mkdirSync(join(dir, "data", "sessions", "team"), { recursive: true });
+      writeFileSync(
+        sessionFile,
+        [
+          JSON.stringify({ type: "session", cwd: "/Users/old/app/data/workspaces/team/s1" }),
+          JSON.stringify({
+            type: "message",
+            message: {
+              role: "system",
+              sections: {
+                skills:
+                  "<location>/Users/old/app/resources/skills/playbook-distill/SKILL.md</location>",
+              },
+            },
+          }),
+        ].join("\n") + "\n",
+      );
+      database.sqlite.prepare("INSERT INTO workspaces (id, name, created_at) VALUES ('team', 'Team', ?)").run(now);
+      database.sqlite
+        .prepare(
+          "INSERT INTO agent_sessions (id, workspace_id, cwd, session_file, created_at, updated_at) VALUES ('s1', 'team', 'workspaces/team/s1', 'sessions/team/a.jsonl', ?, ?)",
+        )
+        .run(now, now);
+
+      const first = rewriteSessionPathReferences(database, {
+        dataRoot: join(dir, "data"),
+        skillsRoot: join(dir, "resources", "skills"),
+      });
+      expect(first).toMatchObject({ files: 1, changed: 1, warnings: [] });
+      const content = readFileSync(sessionFile, "utf8");
+      expect(content).toContain(`${dir}/resources/skills/playbook-distill/SKILL.md`);
+      expect(content).toContain(`${dir}/data/workspaces/team/s1`);
+      expect(content).not.toContain("/Users/old");
+
+      const second = rewriteSessionPathReferences(database, {
+        dataRoot: join(dir, "data"),
+        skillsRoot: join(dir, "resources", "skills"),
+      });
+      expect(second).toMatchObject({ files: 1, changed: 0 });
+      expect(existsSync(join(dir, "resources", "skills"))).toBe(false);
     } finally {
       database.close();
       rmSync(dir, { recursive: true, force: true });
