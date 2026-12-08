@@ -6,7 +6,7 @@ import type { SessionMessage } from "@workbench/shared";
 import { formatTime } from "../../lib/format.ts";
 import { collectToolCalls, type ToolCallView } from "../../lib/tool-calls.ts";
 import { cn } from "../../lib/utils.ts";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog.tsx";
+import { ImageLightbox } from "../ui/image-lightbox.tsx";
 import { Markdown } from "./markdown.tsx";
 import { ToolCallCard } from "./tool-call-card.tsx";
 
@@ -69,20 +69,7 @@ export function MessageList({ messages, liveToolCalls, running, emptyState }: Pr
         </div>
       </div>
 
-      <Dialog open={Boolean(preview)} onOpenChange={(open) => !open && setPreview(null)}>
-        <DialogContent className="max-w-5xl bg-card p-2">
-          <DialogHeader>
-            <DialogTitle className="sr-only">查看图片</DialogTitle>
-          </DialogHeader>
-          {preview && (
-            <img
-              src={preview.src}
-              alt={preview.alt}
-              className="max-h-[80vh] w-full rounded object-contain"
-            />
-          )}
-        </DialogContent>
-      </Dialog>
+      <ImageLightbox preview={preview} onClose={() => setPreview(null)} />
     </>
   );
 }

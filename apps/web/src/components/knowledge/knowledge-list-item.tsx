@@ -52,7 +52,7 @@ export function KnowledgeListItem({
       onClick={onSelect}
       className={cn(
         "block w-full min-w-0 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-muted/70",
-        active && "bg-muted",
+        active && "bg-info/10 ring-1 ring-inset ring-info/40",
       )}
     >
       <div className="flex min-w-0 items-start gap-2">

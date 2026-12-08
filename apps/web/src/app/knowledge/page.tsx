@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, Loader2, Search, Sparkles } from "lucide-react";
+import { BookOpen, Loader2, Search, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import type { PlaybookInfo } from "@workbench/shared";
 import { apiClient } from "../../lib/api.ts";
@@ -102,111 +102,121 @@ function Knowledge() {
   const filtersActive = Boolean(params.type || params.product || params.category);
 
   return (
-    <div className="mx-auto w-full max-w-[1400px] px-4 py-6">
-      <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
+    <div className="mx-auto w-full max-w-[1680px] px-4 py-6">
+      <header className="mb-3 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">知识库</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <h1 className="text-xl font-semibold tracking-tight">知识库</h1>
+          <p className="mt-1 text-xs text-muted-foreground">
             团队沉淀与历史导入的排查经验；按错误码、配置项、表名或症状检索。
           </p>
         </div>
-        <div className="flex items-center gap-3 text-xs text-muted-foreground">
-          <span>
-            共 <span className="font-medium text-foreground">{total}</span> 条可检索
-          </span>
+        <div className="flex items-center gap-1 border-b border-border">
+          {(
+            [
+              { key: "search" as Tab, label: "检索", count: total },
+              { key: "mine" as Tab, label: "我的提交", count: mine.length },
+            ]
+          ).map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setTab(item.key)}
+              className={cn(
+                "-mb-px border-b-2 px-3 py-2 text-sm transition-colors",
+                tab === item.key
+                  ? "border-primary font-medium text-foreground"
+                  : "border-transparent text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {item.label}
+              <span className="ml-1 text-xs text-muted-foreground">{item.count}</span>
+            </button>
+          ))}
         </div>
       </header>
 
-      <div className="mb-3 flex items-center gap-1 border-b border-border">
-        {(
-          [
-            { key: "search" as Tab, label: "检索", count: total },
-            { key: "mine" as Tab, label: "我的提交", count: mine.length },
-          ]
-        ).map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            onClick={() => setTab(item.key)}
-            className={cn(
-              "-mb-px border-b-2 px-3 py-2 text-sm transition-colors",
-              tab === item.key
-                ? "border-primary font-medium text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground",
-            )}
+      {tab === "search" && (
+        <Card className="mb-3 p-3">
+          <form
+            className="flex gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              setParams((current) => ({ ...current, q: queryInput.trim() }));
+            }}
           >
-            {item.label}
-            <span className="ml-1 text-xs text-muted-foreground">{item.count}</span>
-          </button>
-        ))}
-      </div>
-
-      <div className="grid items-start gap-4 lg:grid-cols-[380px_minmax(0,1fr)]">
-        <div className="grid min-w-0 gap-3 lg:sticky lg:top-4">
-          {tab === "search" && (
-            <Card className="p-3">
-              <form
-                className="flex gap-2"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  setParams((current) => ({ ...current, q: queryInput.trim() }));
-                }}
-              >
-                <Input
-                  value={queryInput}
-                  onChange={(event) => setQueryInput(event.target.value)}
-                  placeholder="错误码 / 配置项 / 表名 / 症状"
-                />
-                <Button type="submit" size="icon" className="shrink-0" aria-label="搜索">
-                  <Search />
-                </Button>
-              </form>
-              <div className="mt-2 grid grid-cols-3 gap-1.5">
-                <Combobox
-                  value={params.type}
-                  onChange={(value) => setParams((current) => ({ ...current, type: value }))}
-                  options={TYPE_OPTIONS}
-                  placeholder="类型"
-                  allowClear
-                  clearLabel="全部类型"
-                />
-                <Combobox
-                  value={params.product}
-                  onChange={(value) => setParams((current) => ({ ...current, product: value }))}
-                  options={products.map((item) => ({ value: item.name, label: item.name }))}
-                  placeholder="产品"
-                  allowClear
-                  clearLabel="全部产品"
-                />
-                <Combobox
-                  value={params.category}
-                  onChange={(value) => setParams((current) => ({ ...current, category: value }))}
-                  options={categories.map((item) => ({ value: item.name, label: item.name }))}
-                  placeholder="分类"
-                  allowClear
-                  clearLabel="全部分类"
-                />
-              </div>
-              {filtersActive && (
+            <div className="relative min-w-0 flex-1">
+              <Input
+                value={queryInput}
+                onChange={(event) => setQueryInput(event.target.value)}
+                placeholder="搜索标题、关键字、错误码、配置项编码、表名…"
+                className="h-10 pr-9"
+              />
+              {queryInput && (
                 <button
                   type="button"
-                  onClick={() => setParams({ q: params.q, type: "", product: "", category: "" })}
-                  className="mt-2 text-[11px] text-muted-foreground hover:text-foreground"
+                  aria-label="清空"
+                  onClick={() => {
+                    setQueryInput("");
+                    setParams((current) => ({ ...current, q: "" }));
+                  }}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-sm px-1 text-muted-foreground transition-colors hover:text-foreground"
                 >
-                  清除筛选
+                  <X className="size-4" />
                 </button>
               )}
-            </Card>
-          )}
-
-          <Card className="flex min-w-0 flex-col p-2">
-            <div className="flex items-center gap-2 px-1.5 pb-2">
-              <h2 className="text-xs font-medium text-muted-foreground">
-                {tab === "search" ? "检索结果" : "我提交的方案"}
-              </h2>
-              <Badge variant="secondary">{tab === "search" ? total : mine.length}</Badge>
-              {searchQuery.isFetching && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
             </div>
+            <Button type="submit" size="sm" className="h-10 shrink-0 px-4" aria-label="搜索">
+              <Search />
+              搜索
+            </Button>
+          </form>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <Combobox
+              value={params.type}
+              onChange={(value) => setParams((current) => ({ ...current, type: value }))}
+              options={TYPE_OPTIONS}
+              placeholder="知识类型"
+              allowClear
+              clearLabel="全部类型"
+            />
+            <Combobox
+              value={params.product}
+              onChange={(value) => setParams((current) => ({ ...current, product: value }))}
+              options={products.map((item) => ({ value: item.name, label: item.name }))}
+              placeholder="产品 / 系统"
+              allowClear
+              clearLabel="全部产品"
+            />
+            <Combobox
+              value={params.category}
+              onChange={(value) => setParams((current) => ({ ...current, category: value }))}
+              options={categories.map((item) => ({ value: item.name, label: item.name }))}
+              placeholder="分类"
+              allowClear
+              clearLabel="全部分类"
+            />
+            {filtersActive && (
+              <button
+                type="button"
+                onClick={() => setParams({ q: params.q, type: "", product: "", category: "" })}
+                className="text-[11px] text-muted-foreground hover:text-foreground"
+              >
+                清除筛选
+              </button>
+            )}
+          </div>
+        </Card>
+      )}
+
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(340px,32%)_minmax(0,1fr)]">
+        <Card className="flex min-w-0 flex-col p-2 lg:sticky lg:top-4">
+          <div className="flex items-center gap-2 px-1.5 pb-2">
+            <h2 className="text-xs font-medium text-muted-foreground">
+              {tab === "search" ? "检索结果" : "我提交的方案"}
+            </h2>
+            <Badge variant="secondary">{tab === "search" ? total : mine.length}</Badge>
+            {searchQuery.isFetching && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
+          </div>
 
             {searchQuery.isError && (
               <p className="px-1.5 pb-2 text-xs text-destructive">
@@ -290,7 +300,6 @@ function Knowledge() {
               </div>
             )}
           </Card>
-        </div>
 
         <Card className="min-w-0 overflow-x-hidden p-5">
           {!selectedId ? (
@@ -320,18 +329,65 @@ function Knowledge() {
             </p>
           )}
           {selectedId && detailQuery.data && (
-            <PlaybookDetail
-              playbook={detailQuery.data}
-              showEvidence
-              feedback={{
-                busy: feedbackMutation.isPending,
-                message: feedbackMessage,
-                onFeedback: (helpful) => feedbackMutation.mutate({ id: selectedId, helpful }),
-              }}
-            />
+            <>
+              <PlaybookDetail
+                playbook={detailQuery.data}
+                showEvidence
+                feedback={{
+                  busy: feedbackMutation.isPending,
+                  message: feedbackMessage,
+                  onFeedback: (helpful) => feedbackMutation.mutate({ id: selectedId, helpful }),
+                }}
+              />
+              <RelatedKnowledge current={detailQuery.data} onSelect={setSelectedId} />
+            </>
           )}
         </Card>
       </div>
     </div>
+  );
+}
+
+/** 同产品/分类下的其他条目，作为"相关知识"推荐（复用现有分页检索接口）。 */
+function RelatedKnowledge({
+  current,
+  onSelect,
+}: {
+  current: PlaybookInfo;
+  onSelect: (id: string) => void;
+}) {
+  const relatedQuery = useQuery({
+    queryKey: ["playbookRelated", current.id, current.product, current.category],
+    queryFn: () =>
+      apiClient.playbooks.searchPage({
+        product: current.product ?? undefined,
+        category: current.category ?? undefined,
+        limit: 8,
+      }),
+    enabled: current.status === "published",
+  });
+  const related = (relatedQuery.data?.hits ?? []).filter((hit) => hit.id !== current.id).slice(0, 4);
+  if (related.length === 0) return null;
+
+  return (
+    <section className="mt-5 border-t border-border pt-4">
+      <h3 className="mb-2 text-xs font-medium text-muted-foreground">相关知识</h3>
+      <div className="grid gap-1.5 sm:grid-cols-2">
+        {related.map((hit) => (
+          <button
+            key={hit.id}
+            type="button"
+            onClick={() => onSelect(hit.id)}
+            className="min-w-0 rounded-md border border-border px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted"
+          >
+            <span className="line-clamp-1 font-medium">{hit.title}</span>
+            <span className="mt-0.5 block text-[11px] text-muted-foreground">
+              {hit.product ?? "未分类"} · {hit.category ?? "未分类"} · v{hit.version}
+            </span>
+          </button>
+        ))}
+      </div>
+      <p className="mt-1.5 text-[11px] text-muted-foreground">同产品 / 同分类下检索排名靠前的其他条目。</p>
+    </section>
   );
 }

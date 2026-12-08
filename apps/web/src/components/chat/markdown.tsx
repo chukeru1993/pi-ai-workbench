@@ -62,18 +62,37 @@ export function Markdown({
   content,
   className,
   resolveImageSrc,
+  headingAnchor = false,
+  onImageClick,
 }: {
   content: string;
   className?: string;
   /** Rewrites relative image paths (e.g. `img/01-1.png`) to a servable URL. */
   resolveImageSrc?: (src: string) => string | undefined;
+  /** Renders h1–h3 with `data-md-heading`, enabling TOC jump-to-heading. */
+  headingAnchor?: boolean;
+  /** Opens an in-app lightbox instead of a new tab when provided. */
+  onImageClick?: (preview: { src: string; alt: string }) => void;
 }) {
+  const heading = (Tag: "h1" | "h2" | "h3") =>
+    function MdHeading({ children }: { children?: ReactNode }) {
+      const text = nodeToText(children).trim();
+      return (
+        <Tag data-md-heading={headingAnchor && text ? text : undefined}>
+          {children}
+        </Tag>
+      );
+    };
+
   return (
     <div className={cn("md-body min-w-0 max-w-full", className)}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
           pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+          h1: heading("h1"),
+          h2: heading("h2"),
+          h3: heading("h3"),
           a: ({ href, children }) => (
             <a href={href} target="_blank" rel="noreferrer">
               {children}
@@ -82,11 +101,29 @@ export function Markdown({
           img: ({ src, alt }) => {
             const resolved = typeof src === "string" ? (resolveImageSrc?.(src) ?? src) : undefined;
             if (!resolved) return null;
+            const label = alt ?? "";
+            if (onImageClick) {
+              return (
+                <button
+                  type="button"
+                  onClick={() => onImageClick({ src: resolved, alt: label })}
+                  className="block w-full cursor-zoom-in"
+                  title="点击放大"
+                >
+                  <img
+                    src={resolved}
+                    alt={label}
+                    loading="lazy"
+                    className="my-2 max-h-96 w-auto max-w-full rounded-md border border-border"
+                  />
+                </button>
+              );
+            }
             return (
               <a href={resolved} target="_blank" rel="noreferrer" className="block">
                 <img
                   src={resolved}
-                  alt={alt ?? ""}
+                  alt={label}
                   loading="lazy"
                   className="my-2 max-h-96 w-auto max-w-full rounded-md border border-border"
                 />

@@ -4,10 +4,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CheckCircle2,
-  ChevronDown,
-  Download,
-  Eye,
-  FileText,
+  GitCompare,
   Loader2,
   Pencil,
   Search,
@@ -23,21 +20,84 @@ import { cn } from "../../../lib/utils.ts";
 import { PlaybookForm } from "../../../components/PlaybookForm.tsx";
 import { KnowledgeListItem } from "../../../components/knowledge/knowledge-list-item.tsx";
 import { TYPE_OPTIONS } from "../../../components/knowledge/labels.ts";
-import { PlaybookDetail, evidenceUrl } from "../../../components/knowledge/playbook-detail.tsx";
+import { PlaybookDetail } from "../../../components/knowledge/playbook-detail.tsx";
 import { PlaybookStatusBadge } from "../../../components/knowledge/status-badge.tsx";
-import { useConfirm } from "../../../components/ui/confirm-dialog.tsx";
 import { Badge } from "../../../components/ui/badge.tsx";
 import { Button } from "../../../components/ui/button.tsx";
 import { Card } from "../../../components/ui/card.tsx";
 import { Combobox } from "../../../components/ui/combobox.tsx";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../../components/ui/dialog.tsx";
 import { EmptyState } from "../../../components/ui/empty-state.tsx";
 import { Input } from "../../../components/ui/input.tsx";
 import { Label } from "../../../components/ui/label.tsx";
 import { Skeleton } from "../../../components/ui/skeleton.tsx";
 import { Textarea } from "../../../components/ui/textarea.tsx";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../../components/ui/dialog.tsx";
 
 type TabKey = "pending" | "published" | "rejected" | "offline" | "superseded" | "stale" | "all";
+type DetailTab = "body" | "similar" | "archive";
+
+/** Flattened text lines of an entry, used for the version-chain diff. */
+function versionLines(playbook: PlaybookInfo): string[] {
+  if (playbook.origin === "dingtalk" && playbook.bodyMd) {
+    return playbook.bodyMd.replace(/\r\n/g, "\n").split("\n").slice(0, 2000);
+  }
+  const lines: string[] = [];
+  const push = (label: string, value?: string | null) => {
+    if (!value?.trim()) return;
+    lines.push(`【${label}】`);
+    lines.push(...value.replace(/\r\n/g, "\n").split("\n"));
+  };
+  push("适用范围", playbook.scope);
+  push("问题现象", playbook.symptom);
+  push("根因分析", playbook.rootCause);
+  if (playbook.steps.length > 0) {
+    lines.push("【排查步骤】");
+    playbook.steps.forEach((step, index) => lines.push(`${index + 1}. ${step}`));
+  }
+  push("解决方案", playbook.solution);
+  push("相关 SQL/命令", playbook.commands);
+  push("注意事项", playbook.notes);
+  return lines.slice(0, 2000);
+}
+
+type DiffRow = { type: "same" | "del" | "add"; text: string };
+
+/** Line-level LCS diff (old → new). Bodies are capped at 2000 lines upstream. */
+function diffLines(oldLines: string[], newLines: string[]): DiffRow[] {
+  const n = oldLines.length;
+  const m = newLines.length;
+  const lcs: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i -= 1) {
+    for (let j = m - 1; j >= 0; j -= 1) {
+      lcs[i][j] = oldLines[i] === newLines[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+    }
+  }
+  const rows: DiffRow[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (oldLines[i] === newLines[j]) {
+      rows.push({ type: "same", text: oldLines[i] });
+      i += 1;
+      j += 1;
+    } else if (lcs[i + 1][j] >= lcs[i][j + 1]) {
+      rows.push({ type: "del", text: oldLines[i] });
+      i += 1;
+    } else {
+      rows.push({ type: "add", text: newLines[j] });
+      j += 1;
+    }
+  }
+  while (i < n) {
+    rows.push({ type: "del", text: oldLines[i] });
+    i += 1;
+  }
+  while (j < m) {
+    rows.push({ type: "add", text: newLines[j] });
+    j += 1;
+  }
+  return rows;
+}
 
 const TABS: Array<{ key: TabKey; label: string }> = [
   { key: "pending", label: "待审核" },
@@ -57,14 +117,11 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 
 export default function AdminPlaybooksPage() {
   const queryClient = useQueryClient();
-  const { confirm, dialog } = useConfirm();
 
   const [tab, setTab] = useState<TabKey>("pending");
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<PlaybookInfo | null>(null);
   const [editing, setEditing] = useState(false);
-  const [metaPanelOpen, setMetaPanelOpen] = useState(true);
-  const [similarOpen, setSimilarOpen] = useState(true);
 
   const [type, setType] = useState<string>("");
   const [product, setProduct] = useState("");
@@ -76,6 +133,17 @@ export default function AdminPlaybooksPage() {
   const [replaceTarget, setReplaceTarget] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [preview, setPreview] = useState<{ filename: string; text: string } | null>(null);
+  /** Review detail tabs: document / similar history / archive & metadata. */
+  const [detailTab, setDetailTab] = useState<DetailTab>("body");
+  const [offlineOpen, setOfflineOpen] = useState(false);
+  const [offlineReason, setOfflineReason] = useState("");
+  const [compareOpen, setCompareOpen] = useState(false);
+
+  const predecessorQuery = useQuery({
+    queryKey: ["playbookCompare", selected?.supersedesId ?? "none"],
+    queryFn: () => apiClient.playbooks.get(selected!.supersedesId as string),
+    enabled: compareOpen && Boolean(selected?.supersedesId),
+  });
 
   const allQuery = useQuery({ queryKey: queryKeys.admin.playbooks, queryFn: () => apiClient.admin.playbooks() });
   const staleQuery = useQuery({
@@ -151,10 +219,9 @@ export default function AdminPlaybooksPage() {
     setMode("new");
     setReplaceTarget(null);
     setNote("");
-    // Pending entries need the panel open to publish; published ones usually just
-    // need the document, so keep it collapsed.
-    setMetaPanelOpen(item.status === "pending");
-    setSimilarOpen(true);
+    setDetailTab("body");
+    setCompareOpen(false);
+    setOfflineOpen(false);
   };
 
   /** Only unpublished entries can supersede an existing one. */
@@ -217,10 +284,11 @@ export default function AdminPlaybooksPage() {
   });
 
   const reviewMutation = useMutation({
-    mutationFn: ({ action }: { action: "reject" | "offline" }) => {
+    mutationFn: ({ action, reason }: { action: "reject" | "offline"; reason?: string }) => {
       if (!selected) throw new Error("未选择条目");
       if (action === "reject" && !note.trim()) throw new Error("驳回时需要填写审核意见。");
-      return apiClient.admin.reviewPlaybook(selected.id, action, action === "reject" ? note.trim() : undefined);
+      const noteText = action === "reject" ? note.trim() : reason;
+      return apiClient.admin.reviewPlaybook(selected.id, action, noteText || undefined);
     },
     onSuccess: (_result, variables) => {
       setSelected(null);
@@ -245,13 +313,9 @@ export default function AdminPlaybooksPage() {
   });
 
   const offline = async () => {
-    const ok = await confirm({
-      title: "下架这条知识？",
-      description: "下架后成员检索不到，但记录保留，可重新审核发布。",
-      confirmLabel: "下架",
-      destructive: true,
-    });
-    if (ok) reviewMutation.mutate({ action: "offline" });
+    // 下架原因可选填写；原因写入 reviewNote，重新审核时可见。
+    setOfflineReason("");
+    setOfflineOpen(true);
   };
 
   const previewUpload = async (id: string, filename: string) => {
@@ -361,10 +425,12 @@ export default function AdminPlaybooksPage() {
           ) : (
             <div className="grid gap-3">
               {/* Action bar sits at the top so decisions never scroll out of reach. */}
-              <Card className="p-3">
+              <Card className="sticky top-2 z-10 p-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <PlaybookStatusBadge status={selected.status} />
-                  <span className="truncate text-xs text-muted-foreground">提交人 {selected.createdBy ?? "—"}</span>
+                  <span className="truncate text-xs text-muted-foreground">
+                    v{selected.version} · 提交人 {selected.createdBy ?? "—"}
+                  </span>
                   <div className="ml-auto flex flex-wrap items-center gap-1.5">
                     {selected.status === "pending" && (
                       <>
@@ -418,10 +484,15 @@ export default function AdminPlaybooksPage() {
                         编辑内容
                       </Button>
                     )}
+                    {selected.supersedesId && (
+                      <Button size="sm" variant="outline" onClick={() => setCompareOpen(true)}>
+                        <GitCompare />
+                        版本对比
+                      </Button>
+                    )}
                   </div>
                 </div>
                 <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 border-t border-border pt-2 text-[11px] text-muted-foreground">
-                  <span>来源会话：{selected.sourceSessionId ?? "—"}</span>
                   <span>最后确认：{selected.lastVerifiedAt ? formatDateTime(selected.lastVerifiedAt) : "未确认"}</span>
                   <span>使用 {selected.usageCount} 次</span>
                   <span>
@@ -430,28 +501,34 @@ export default function AdminPlaybooksPage() {
                 </div>
               </Card>
 
-              {/* Classification + metadata. Collapsed for published entries so the
-                  document gets the full column width. */}
-              <Card className="p-0">
-                <button
-                  type="button"
-                  onClick={() => setMetaPanelOpen((current) => !current)}
-                  className="flex w-full items-center gap-2 px-3 py-2 text-left"
-                >
-                  <span className="text-xs font-medium">归档信息与元数据</span>
-                  {selected.origin === "dingtalk" && !selected.metadataVerified && (
-                    <span className="rounded-sm bg-warning/10 px-1 py-px text-[11px] text-warning">未校对</span>
-                  )}
-                  <ChevronDown
+              <div className="flex items-center gap-1 border-b border-border">
+                {(
+                  [
+                    { key: "body" as DetailTab, label: "知识正文" },
+                    { key: "similar" as DetailTab, label: `相似历史 (${similar.length})` },
+                    { key: "archive" as DetailTab, label: "归档与元数据" },
+                  ]
+                ).map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => setDetailTab(item.key)}
                     className={cn(
-                      "ml-auto size-4 text-muted-foreground transition-transform",
-                      metaPanelOpen && "rotate-180",
+                      "-mb-px border-b-2 px-3 py-1.5 text-xs transition-colors",
+                      detailTab === item.key
+                        ? "border-primary font-medium text-foreground"
+                        : "border-transparent text-muted-foreground hover:text-foreground",
                     )}
-                  />
-                </button>
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
 
-                {metaPanelOpen && (
-                  <div className="grid gap-3 border-t border-border p-3">
+              {detailTab === "archive" && (
+              <>
+              <Card className="p-0">
+                  <div className="grid gap-3 p-3">
                     <div className="grid gap-2 sm:grid-cols-2">
                       <div className="grid gap-1">
                         <Label>内容类型</Label>
@@ -535,41 +612,35 @@ export default function AdminPlaybooksPage() {
                       </div>
                     )}
                   </div>
-                )}
+
+                  <div className="grid gap-x-3 gap-y-1 border-t border-border pt-3 text-[11px] text-muted-foreground sm:grid-cols-2">
+                    <span>来源会话：{selected.sourceSessionId ?? "—"}</span>
+                    <span>提交人：{selected.createdBy ?? "—"}</span>
+                    <span>导入方式：{selected.origin === "dingtalk" ? "钉钉文档导入" : "会话沉淀"}</span>
+                    <span>来源标题：{selected.sourceTitle ?? "（未记录）"}</span>
+                    <span>创建：{formatDateTime(selected.createdAt)}</span>
+                    <span>发布：{selected.publishedAt ? formatDateTime(selected.publishedAt) : "未发布"}</span>
+                  </div>
               </Card>
 
-              {/* 提交时的原始描述。审核时先看「用户到底说了什么」，再看方案。 */}
-              {(selected.evidence?.problemText || (selected.origin === "session" && selected.symptom)) && (
-                <Card className="p-3">
-                  <h3 className="text-xs font-medium text-muted-foreground">问题原文（提交时）</h3>
-                  <p className="mt-1 whitespace-pre-wrap rounded-md bg-muted/60 px-3 py-2 text-sm [overflow-wrap:anywhere]">
-                    {selected.evidence?.problemText || selected.symptom}
-                  </p>
-                </Card>
+              {selected.origin === "dingtalk" && (
+                <p className="flex items-start gap-1.5 px-1 text-[11px] text-muted-foreground">
+                  <Sparkles className="mt-0.5 size-3 shrink-0" />
+                  <span>
+                    该条目由钉钉文档导入：正文与图片按原文保留，
+                    <strong className="font-medium text-foreground">不支持在此处编辑正文</strong>。若要修改正文，请改归档
+                    Markdown 后用 <code className="font-mono">scripts/import-knowledge.mjs</code> 重新导入（幂等，会覆盖本条）。
+                    元数据由 AI 生成，建议核对标签与错误码后勾选「已校对」。
+                  </span>
+                </p>
+              )}
+              </>
               )}
 
-              {/* 相似历史 / 合并：独立区块，任何状态都可见。待审核的可以选一条替代，
-                  已发布的点进去对比（不能自我替代）。 */}
+              {detailTab === "similar" && (
+              <>
               <Card className="p-0">
-                <button
-                  type="button"
-                  onClick={() => setSimilarOpen((current) => !current)}
-                  className="flex w-full items-center gap-2 px-3 py-2 text-left"
-                >
-                  <span className="text-xs font-medium">相似历史</span>
-                  <Badge variant="secondary">{similar.length}</Badge>
-                  {similarQuery.isLoading && <Loader2 className="size-3 animate-spin text-muted-foreground" />}
-                  {mode === "replace" && replaceTarget && <span className="text-[11px] text-warning">已选替代</span>}
-                  <ChevronDown
-                    className={cn(
-                      "ml-auto size-4 text-muted-foreground transition-transform",
-                      similarOpen && "rotate-180",
-                    )}
-                  />
-                </button>
-
-                {similarOpen && (
-                  <div className="grid gap-2 border-t border-border p-3">
+                  <div className="grid gap-2 p-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="text-[11px] text-muted-foreground">
                         {canSupersede
@@ -641,9 +712,11 @@ export default function AdminPlaybooksPage() {
                       <p className="text-[11px] text-warning">发布后将替代选中的历史方案，旧版本对成员隐藏。</p>
                     )}
                   </div>
-                )}
               </Card>
+              </>
+              )}
 
+              {detailTab === "body" && (
               <Card className="min-w-0 overflow-x-hidden p-5">
                 {editing ? (
                   <PlaybookForm
@@ -654,98 +727,15 @@ export default function AdminPlaybooksPage() {
                     onCancel={() => setEditing(false)}
                   />
                 ) : (
-                  <PlaybookDetail playbook={selected} />
+                  <PlaybookDetail
+                    playbook={selected}
+                    showEvidence
+                    onPreviewFile={(upload) => {
+                      if (upload.kind !== "image") void previewUpload(upload.id, upload.filename);
+                    }}
+                  />
                 )}
               </Card>
-
-              {selected.evidence ? (
-                <Card className="p-4">
-                  <h3 className="mb-2 text-xs font-medium text-muted-foreground">
-                    证据附件{selected.evidence.uploads.length > 0 ? `（${selected.evidence.uploads.length}）` : ""}
-                  </h3>
-                  {selected.evidence.uploads.length === 0 && (
-                    <p className="text-[11px] text-muted-foreground">（这条提交没有附件）</p>
-                  )}
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                    {selected.evidence.uploads.map((upload) => (
-                      <div key={upload.id} className="rounded-md border border-border p-2">
-                        {upload.kind === "image" ? (
-                          // Click-through to the original: error screenshots are
-                          // unreadable as cropped thumbnails.
-                          <a
-                            href={evidenceUrl(selected, upload)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="block"
-                            title="点击查看原图"
-                          >
-                            <img
-                              src={evidenceUrl(selected, upload)}
-                              alt={upload.filename}
-                              className="max-h-40 w-full rounded bg-muted object-contain"
-                            />
-                          </a>
-                        ) : (
-                          <div className="flex h-24 items-center justify-center rounded bg-muted">
-                            <FileText className="size-6 text-muted-foreground" />
-                          </div>
-                        )}
-                        <div className="mt-1.5 break-all text-[11px]">{upload.filename}</div>
-                        <div className="mt-1.5 flex gap-1.5">
-                          {upload.kind !== "image" && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="h-6 px-1.5 text-[11px]"
-                              onClick={() => void previewUpload(upload.id, upload.filename)}
-                            >
-                              <Eye />
-                              预览
-                            </Button>
-                          )}
-                          <Button asChild variant="outline" size="sm" className="h-6 px-1.5 text-[11px]">
-                            <a href={evidenceUrl(selected, upload)} download>
-                              <Download />
-                              下载
-                            </a>
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {selected.evidence.keyMessages && selected.evidence.keyMessages.length > 0 && (
-                    <details className="mt-3 border-t border-border pt-2">
-                      <summary className="cursor-pointer text-[11px] text-muted-foreground">
-                        关键对话摘要（{selected.evidence.keyMessages.length}）
-                      </summary>
-                      <div className="mt-2 grid gap-1.5 text-[11px]">
-                        {selected.evidence.keyMessages.map((message, index) => (
-                          <div key={index} className="[overflow-wrap:anywhere]">
-                            <span className="text-muted-foreground">{message.role}：</span>
-                            {message.excerpt}
-                          </div>
-                        ))}
-                      </div>
-                    </details>
-                  )}
-                </Card>
-              ) : selected.origin === "session" ? (
-                <Card className="p-3">
-                  <p className="text-[11px] text-muted-foreground">（旧提交没有证据包）</p>
-                </Card>
-              ) : null}
-
-              {selected.origin === "dingtalk" && (
-                <p className="flex items-start gap-1.5 px-1 text-[11px] text-muted-foreground">
-                  <Sparkles className="mt-0.5 size-3 shrink-0" />
-                  <span>
-                    该条目由钉钉文档导入：正文与图片按原文保留，
-                    <strong className="font-medium text-foreground">不支持在此处编辑正文</strong>。若要修改正文，请改归档
-                    Markdown 后用 <code className="font-mono">scripts/import-knowledge.mjs</code> 重新导入（幂等，会覆盖本条）。
-                    元数据由 AI 生成，建议核对标签与错误码后勾选「已校对」。
-                  </span>
-                </p>
               )}
             </div>
           )}
@@ -763,7 +753,81 @@ export default function AdminPlaybooksPage() {
         </DialogContent>
       </Dialog>
 
-      {dialog}
+      <Dialog open={compareOpen} onOpenChange={(open) => !open && setCompareOpen(false)}>
+        <DialogContent className="max-w-4xl">
+          <DialogHeader>
+            <DialogTitle>版本对比</DialogTitle>
+            <DialogDescription>
+              {predecessorQuery.data
+                ? `当前 v${selected?.version} vs 被替代版本 v${predecessorQuery.data.version} · ${predecessorQuery.data.title}`
+                : "正在加载被替代版本…"}
+            </DialogDescription>
+          </DialogHeader>
+          {predecessorQuery.data && selected ? (
+            <div className="max-h-[65vh] overflow-y-auto rounded-md border border-border font-mono text-[11px] leading-relaxed">
+              {diffLines(versionLines(predecessorQuery.data), versionLines(selected)).map((row, index) =>
+                row.type === "same" ? (
+                  <div key={index} className="px-2 py-px text-muted-foreground">
+                    <span className="mr-1 select-none opacity-50"> </span>
+                    {row.text || " "}
+                  </div>
+                ) : row.type === "del" ? (
+                  <div key={index} className="bg-destructive/10 px-2 py-px text-destructive">
+                    <span className="mr-1 select-none">−</span>
+                    {row.text || " "}
+                  </div>
+                ) : (
+                  <div key={index} className="bg-success/10 px-2 py-px text-success">
+                    <span className="mr-1 select-none">＋</span>
+                    {row.text || " "}
+                  </div>
+                ),
+              )}
+            </div>
+          ) : (
+            <Skeleton className="h-40 w-full" />
+          )}
+          <p className="text-[11px] text-muted-foreground">
+            红色 − 为被替代版本独有，绿色 ＋ 为当前版本新增；只读对比，不改动任何数据。
+          </p>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={offlineOpen} onOpenChange={(open) => !open && setOfflineOpen(false)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>下架这条知识？</DialogTitle>
+            <DialogDescription>下架后成员与 Agent 检索不到，记录保留，可重新审核发布。</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-1">
+            <Label htmlFor="offline-reason">下架原因（可选，写入审核备注）</Label>
+            <Textarea
+              id="offline-reason"
+              className="min-h-16"
+              value={offlineReason}
+              onChange={(event) => setOfflineReason(event.target.value)}
+              placeholder="例如：与 KB-xxxx 重复 / 方案已失效 / 元数据有误待重导"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" size="sm" onClick={() => setOfflineOpen(false)}>
+              取消
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={reviewMutation.isPending}
+              onClick={() => {
+                reviewMutation.mutate({ action: "offline", reason: offlineReason.trim() || undefined });
+                setOfflineOpen(false);
+              }}
+            >
+              确认下架
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
     </div>
   );
 }
