@@ -1,6 +1,8 @@
 # Architecture（当前实现）
 
 > 本文档描述**当前代码**，不是目标愿景。最近更新：2026-12-04（前端 P0–P3、模型凭证卡、工具目录统一、删除旧 class）。目标与原则见 [项目任务书.md](项目任务书.md)，SDK 核实结论见 [技术调研报告.md](技术调研报告.md)。
+>
+> ⚠️ **状态（2026-12-08，v0.1.0）**：本文自 12-04 后未随代码同步，v0.1.0 新增/变更的部分**以文中 ⚠️ 标记为准**：知识导入链路（迁移 0006、importer、`data/knowledge/` 图片目录）、工具清单改为服务端单一来源（`GET /api/tools/catalog`）、Profile 工具白名单改为权威（未列出的自定义工具不注册）、成员端 `/stats` 统计查询、管理端 `/admin/maintenance` 数据维护、会话硬删除同步清理 uploads/workspaces/knowledge_feedback。前端路由现为 `/`、`/chat`、`/knowledge`、`/stats`、`/admin/*`（9 页）、`/login`、`/debug`。
 
 ## 目录与边界
 
@@ -8,12 +10,12 @@
 apps/
   server/            Fastify HTTP + SSE；workspace/session/task 路由；审计
     auth/            M1：密码哈希(scrypt)、AuthService(Cookie+DB session)、认证/用户管理路由与守卫
-  web/               Next.js 15 + React 19 + Tailwind v4；/login、/(能力中心)、/chat、/knowledge、/admin/*、/debug(原调试台)；成员端组件见 docs/前端重构方案.md
+  web/               Next.js 15 + React 19 + Tailwind v4；/login、/(能力中心)、/chat、/knowledge、/stats、/admin/*、/debug(原调试台)；成员端组件见 docs/前端重构方案.md
 packages/
-  shared/            应用层契约（AppAgentEvent / SessionInfo / TaskInfo / UserInfo / DTO）——不含 Pi 类型
+  shared/            应用层契约（AppAgentEvent / SessionInfo / TaskInfo / UserInfo / DTO / ToolCatalogEntry / MemberStats）——不含 Pi 类型
   database/          SQLite + Drizzle；Repository（所有查询强制 workspaceId 过滤；团队模式再按 userId）
   agent-runtime/     AgentRuntime 接口 + PiAdapter + 事件映射；唯一 import Pi SDK 的包
-  extensions/        示例 Custom Tool（echo_note，TypeBox 定义）
+  extensions/        Custom Tools：echo_note（示例）+ search_playbooks / get_playbook / get_knowledge_image（知识检索与看图），并导出 STAGE1/KNOWLEDGE 工具摘要供目录使用
 ```
 
 依赖方向单向：`web → shared`，`server → agent-runtime/database/extensions/shared`，`agent-runtime → shared`。前端和业务服务都不 import Pi SDK。
@@ -28,7 +30,7 @@ packages/
 | 中断 | `session.abort()` → `execution_interrupted` | 官方 API |
 | 恢复 | `SessionManager.open(sessionFile, sessionDir, cwd)` + `createAgentSession` | 官方 API；DB 只存元数据，Pi 管 JSONL |
 | 凭证 | `ModelRuntime.create({ authPath, modelsPath })`；`authPath` 由服务端 config 指向 `data/secure/` | 不进前端、不进 Session |
-| Custom Tool | `createAgentSession({ customTools })`；Adapter 自动把工具名并入 `tools` allowlist | **实测**：传 `tools` 时只有匹配的启用，否则 model 调用报 "Tool xxx not found" |
+| Custom Tool | `createAgentSession({ customTools })`。⚠️ **2026-12-08 起白名单语义反转**：`agent_profiles.tools_json` 是**权威清单**，未列出的自定义工具**不注册**（模型看不到也调不到）；空数组回退为全部默认。旧描述"Adapter 自动把工具名并入 allowlist"已失效 | 避免卡片维护与实际可用不一致（实测：只有列出的才启用） |
 | 数据 | SQLite 单文件 WAL；`agent_profiles` 用 `(workspace_id, id)` 唯一键 | 支持每 workspace 一个 default profile（曾因全局主键冲突返回 500） |
 | 并发 | 每个 `AgentSession` 用 Promise 队列串行化 `prompt()` | 防止同一 session 并发运行；不同 session 互不阻塞 |
 | SSE | Fastify `reply.hijack()` + 每 session 的 listener Set；`request.raw.on("close")` 清理 | 断连释放监听，避免重复订阅 |
@@ -66,6 +68,12 @@ packages/
 | 方案检索（M4 / Phase 2） | Custom Tool `search_playbooks`/`get_playbook`（extensions 定义 schema、server 注入 repo 回调）；FTS5 trigram + BM25 字段加权（错误码/标题最高），短词 LIKE 兜底，返回 `score/matchedFields/snippet/product/category`；knowledge-search skill 先给候选让运维判断 | DB 访问不进 extensions 包；命中后 Agent 标注方案 id 并沿用其步骤 |
 | 方案生命周期（M4） | pending/rejected 仅 owner 可读可改（提交前修正）；published 全员可检索/工具读取；驳回必填意见；下架即出检索 | 路由测试覆盖越权 404/403 |
 | 知识反馈与复审（Phase 3） | `knowledge_feedback` 记录有帮助/没帮助并累计计数，帮助率小幅影响排序；`knowledge_search_events` 记录检索与零命中；`lastVerifiedAt` 超过 180 天进入待复审，管理员可「确认仍有效」 | 反馈、统计、复审路由均有测试；看板展示命中率/有帮助率/高频未命中 |
+| 知识导入（v0.1.0） | 迁移 0006：playbooks 增 11 列（type/origin/body_md/images_json/source_*/confidence/metadata_verified/parent_*/section_path/prerequisite）；`scripts/import-knowledge.mjs` 确定性 id 幂等导入；`data/knowledge/<playbookId>/` 图片目录 + `GET /api/knowledge/:id/images/:file`（只服务条目登记过的文件名）；FTS5 扩到 10 权重（含 body），`origin=dingtalk` 降权、`metadata_verified` 提权 | docs/钉钉知识库导入改造方案.md；4 条历史文档已导入 |
+| 沉淀附件转存（v0.1.0） | 提交知识条目时把证据附件复制到 `data/knowledge/<playbookId>/01-N.ext` 并写入 images_json；`scripts/migrate-playbook-attachments.mjs` 补迁历史条目；证据图渲染优先读知识目录、回退 uploads | 知识条目拥有独立图片副本，与会话生命周期解耦 |
+| 会话硬删除清理（v0.1.0） | `DELETE ?hard=true` 同步清理 JSONL、`data/uploads/<userId>/<sessionId>/`、`data/workspaces/<wid>/<sid>/`、uploads 行、knowledge_feedback 行；路径守卫：必须落在 dataRoot 内且目录名等于会话 id（session-cleanup.ts） | 防止 data/ 随删除操作膨胀；软删除（归档）仍不清理 |
+| 工具清单单一来源（v0.1.0） | `GET /api/tools/catalog`（server 端 tool-catalog.ts 汇总 BUILTIN/CUSTOM）；能力编辑页与调试台共同渲染，发布门校验工具名；前端硬编码清单已删除 | 卡片维护 == 实际可用 |
+| 统计查询（v0.1.0） | `GET /api/workspaces/:wid/mystats?days=N`（1–365）：按登录用户过滤，返回概况/日趋势/按能力分布/知识状态分布；前端 `/stats`，纯 SVG 双序列柱图 | 成员只看自己；dev 看全工作区 |
+| 数据维护（v0.1.0） | `GET|POST /api/admin/maintenance/orphans(/clean)` + `/admin/maintenance` 页：孤儿判定只依据 `session_file`/`cwd` 与现存会话 id（JSONL 文件名里的 Pi 侧 id 与行主键是两套 id，绝不交叉比对）；共享 cwd 目录与知识库图片受保护；清理前重扫 + 审计 | 2026-12-08 误删事故的回归用例固化 |
 
 ## Session 生命周期
 
@@ -83,28 +91,30 @@ packages/
 | --- | --- | --- |
 | `workbench.db` | 业务库：用户、会话元数据、任务、上传记录、能力、方案、审计 | 需备份 |
 | `sessions/<workspaceId>/<timestamp>_<piSessionId>.jsonl` | Pi 会话转录：消息、工具调用、图片 base64 | history 的事实来源；hard delete 会删文件 |
-| `uploads/<userId>/<sessionId>/<uploadId>-<name>` | 原始附件 | 按用户+会话隔离；内容走 `/api/uploads/:id/content`；暂不自动清理（Q9） |
+| `uploads/<userId>/<sessionId>/<uploadId>-<name>` | 原始附件 | 按用户+会话隔离；内容走 `/api/uploads/:id/content`；hard delete 已同步清理，软删除（归档）暂不清理 |
+| `knowledge/<playbookId>/` | 知识条目自有图片（导入与沉淀转存，命名 `01-N.ext`） | 删除会话不影响；删除知识条目目前**不会**清理该目录（欠账） |
 | `logs/workbench-YYYY-MM-DD.log` | 后端可读文本日志（本地时间 + 时区偏移） | Fastify/Pino 输出走同一套格式化；同时输出控制台；可用 `WORKBENCH_LOG_LEVEL` 调整级别 |
-| `workspaces/<workspaceId>/<sessionId>/` | Agent 工作目录（cwd），按会话隔离 | 工具写文件落这里；旧会话在恢复时自动迁移到会话目录 |
+| `workspaces/<workspaceId>/<sessionId>/` | Agent 工作目录（cwd），按会话隔离 | 工具写文件落这里；⚠️ **hard delete 已同步清理**（2026-12-08 起）；老会话 cwd 可能指向共享目录（见 agent_sessions.cwd） |
 | `secure/auth.json` | 历史遗留凭证模板 | 运行时已不读取，可删除 |
 
-> 说明：cwd 已按会话隔离；硬删除会话暂不自动清理该目录（与上传清理策略一致，后续统一处理）。
+> ⚠️ 原「硬删除会话暂不自动清理 uploads/workspaces 目录」的说明已过时：v0.1.0 起硬删除会同步清理（软删除仍保留全部文件）。
 
 ## 安全边界（当前）
 
 - 所有 Repository 查询按 `workspaceId` 过滤；团队模式再按 `userId` 过滤会话/任务；跨 workspace 访问由 `preHandler` 校验 principal 与 URL 一致，不一致返回 403（有测试）。
 - **M1 起有真实认证**：团队模式（`WORKBENCH_DEV_AUTH=false`）未登录 401、成员访问管理面 403、会话按 owner 隔离。开发模式仍为调用方声明（header），仅限本机，**不得暴露公网**。
 - 密码 scrypt 哈希落库；登录失败限流（5 次/15 分钟）；停用账号与重置密码立即吊销其会话；审计记录带操作者 userId。
-- 默认工具白名单为 `read/grep/find/ls` + 示例工具；**不含 bash/edit/write**。
+- 默认工具白名单为 `read/grep/find/ls` + 知识库工具（search_playbooks / get_playbook / get_knowledge_image）；**不含 bash/edit/write**。Profile 未配置工具时回退为该默认；显式配置后以配置为准（未列出的自定义工具不注册）。
 - API Key 来自服务端环境变量（`DEEPSEEK_API_KEY` 等），通过 `EnvCredentialStore` 进入进程内存；不落盘、不经过 auth.json 文件锁、前端 API 不返回凭证。`.env` 是唯一明文位置（gitignored）。
 
-## 已知限制（更新于 2026-12-04）
+## 已知限制（更新于 2026-12-08，v0.1.0）
 
 - 单 Backend 实例；SQLite 单写者；不支持多实例水平扩展。
 - Skill 的 name/description 由 Pi 在**请求模型时**动态注入 `<available_skills>`（不在 `session.systemPrompt` getter 中）。已用真实对话验证模型能看到并列出 skill（A12 完成）。模型需主动用 `read` 工具加载 SKILL.md 全文，因此工具白名单必须含 `read`。
 - 前端所有无 body 的请求（DELETE 等）**不能带 `Content-Type: application/json`**，否则 Fastify 返回 400（`FST_ERR_CTP_EMPTY_JSON_BODY`）；`api.ts` 已按 body 是否存在条件设置 header。
 - 前端（P1）已接入运行中「插话」（steer）、会话重命名/归档/真删除、删除与中断的二次确认；SSE 断线由 EventSource 自动重连，重连后重新拉取 history 补齐，不重放漏掉的事件。详见 [前端重构方案.md](前端重构方案.md)。
 - MCP 未接入（`createMcpExtension` 需显式配置）。
-- 团队工作台 M1–M4 已完成（账号、能力卡片、上传多模态、沉淀闭环）；M5 加固未完成（审计查询页、docker-compose 实测、备份策略）。前端 P0–P3 已完成：成员端、管理后台、`/debug` 维护者入口统一到一套组件与 token；旧 class 已删除。
+- 团队工作台 M1–M4 已完成（账号、能力卡片、上传多模态、沉淀闭环）；**M5 加固未完成：审计查询页仍是占位、docker-compose 未实测、备份策略未落地**。前端 P0–P3 已完成；v0.1.0 新增成员端统计查询与管理端数据维护。
 - 全局 `~/.pi/agent/skills` 的内容不会进入工作台会话（M2 来源隔离）；维护者本机 Pi 交互不受影响。
 - SSE 只推实时事件，不重放历史；历史走 `GET .../history`。
+- 软删除（归档）会话不清理任何磁盘文件；会话截图双份存储（JSONL base64 + uploads 原件）；删除知识条目不清理其图片目录——均见 [待办清单](待办清单.md) G 节。

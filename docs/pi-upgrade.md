@@ -30,12 +30,12 @@
 - [ ] `SessionManager.open/create/continueRecent/list` 签名
 - [ ] `ModelRuntime.create({ credentials, modelsPath })`、`CredentialStore` 接口
 - [ ] `session.abort()` 行为
-- [ ] `tools` allowlist 与 `customTools` 的交互（当前：custom tool 名字由 `pi-adapter.ts::toolAllowlist()` **自动追加**，无需手工加入）
+- [ ] `tools` allowlist 与 `customTools` 的交互（⚠️ 2026-12-08 起已改：Profile 的 `tools_json` 是权威清单，未列出的自定义工具**不注册**；空数组回退全部默认。见 `pi-adapter.ts::resolveTools()`，旧 `toolAllowlist()` 自动追加逻辑已删除）
 - [ ] Session JSONL 文件格式（不修改，只验证能恢复）
 
 ## 已知差异 / 注意事项
 
-- 官方示例 `05-tools.ts` 说 custom tools 走 Extension；`dist/core/sdk.d.ts` 确认 `customTools` 是一等参数。本项目采用后者，工具名由 allowlist 自动追加。
+- 官方示例 `05-tools.ts` 说 custom tools 走 Extension；`dist/core/sdk.d.ts` 确认 `customTools` 是一等参数。本项目采用后者。⚠️ 工具名不再自动追加（见上方检查项），由 Profile 白名单决定。
 - SDK session 默认不加载 codemode / tool_search / MCP；当前未接入。
 - `pi-durable` 存在但当前不用；升级时重新评估其成熟度再决定是否接入。
 - **凭证存储**：不依赖 Pi 默认文件 `auth.json`（其 proper-lockfile 锁在 WorkBuddy 沙箱下被拒，导致 500）。改用自实现 `EnvCredentialStore` 注入 `ModelRuntime.create({ credentials })`。升级时确认 `CreateModelRuntimeOptions.credentials` 与 `CredentialStore` 接口仍兼容。

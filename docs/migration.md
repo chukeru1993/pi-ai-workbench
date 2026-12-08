@@ -76,8 +76,10 @@ pi-ai-workbench-transfer.tar.gz   # 83 KB，含全部源码/文档/锁文件
 
 **换电脑后如何快速恢复上下文**：新会话里直接说「继续 pi-ai-workbench 的开发，先读 `docs/architecture.md`、`docs/前端重构方案.md` 和 `docs/待办清单.md`」。项目自身文档已经是事实来源，不依赖聊天记忆。
 
-## 四、更好的长期方案（可选）
+## 四、更好的长期方案（已落地）
+
+> ⚠️ 本节已过时（2026-12-08）：项目**已初始化 Git 并推送到 GitHub**（`github.com/chukeru1993/pi-ai-workbench`，tag `v0.1.0`）。换电脑直接 `git clone` + `pnpm install`。**注意：仓库是 PUBLIC 的**，提交前按项目记忆里的安全清单扫描；`.env`、`data/`、`knowledge-import/` 等已被 ignore，不会随仓库走。
 
 如果希望以后换电脑零手工：在项目根目录 `git init`，推到**私有** GitHub 仓库（当前账号 GitHub connector 已连接），之后新电脑只需 `git clone` + `pnpm install`。`.gitignore` 已配好，会排除 `node_modules/`、`dist/`、`.next/`、`data/`、`.env`。
 
-> 注意：本项目当前**尚未**初始化 Git。如需要，告知我可以代做（含首次提交），但推送到远程属于外部动作，需你确认。
+> ~~注意：本项目当前**尚未**初始化 Git。~~（已完成，见上）
