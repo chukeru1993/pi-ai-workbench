@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.1.0] - 2026-12-08
+
+### Added
+
+- **钉钉历史知识导入**：迁移 `0006` 为 `playbooks` 增加 11 列（`type`、`origin`、`body_md`、`images_json`、`source_url`、`source_title`、`confidence`、`metadata_verified`、`parent_id`、`section_path`、`prerequisite`）。
+- `scripts/import-knowledge.mjs`：确定性 id、frontmatter 与固定段落解析、校验、清洗、图片落盘、幂等落库，零模型调用，可重复执行。
+- 知识图片目录 `data/knowledge/<playbookId>/` 与读取路由 `GET /api/knowledge/:id/images/:file`（只服务条目登记过的文件名）。
+- 分页检索接口 `GET /api/playbooks/search-page`，返回 `{ hits, total }`，支持 `limit` / `offset` / `type`。
+- `get_knowledge_image` 工具：把截图作为 image 内容块交给模型，Agent 可直接读图回答配置值、报错原文、按钮位置等问题。
+- `GET /api/tools/catalog`：工具清单唯一来源，能力编辑页与调试台共同渲染。
+- 管理端元数据编辑 `PATCH /api/admin/playbooks/:id/metadata`，含「元数据已人工校对」标记。
+- 已下架条目的「重新发布」入口。
+
+### Changed
+
+- 检索 BM25 由 9 权重扩到 10（新增 `body`）；`origin=dingtalk` 降权、`metadata_verified` 提权，系数集中在 `repository.ts` 顶部常量。
+- `agent_profiles.tools_json` 改为**权威白名单**：未列出的自定义工具不再注册，模型看不到也调不到；空数组回退为全部默认。升级时自动补齐历史 Profile 的知识库工具。
+- `get_playbook` 改为显式白名单返回，补充 `bodyMd` / `images` / `type` / `origin` / `sourceTitle` 等字段，`bodyMd` 超 20k 字符截断。
+- 知识审核页三栏改两栏，操作按钮移至详情顶部，归档信息与元数据可折叠。
+- 知识库页「检索 / 我的提交」改为 tab，新增类型筛选与分页，列表行压缩为三层信息。
+
+### Fixed
+
+- 知识审核页重写时丢失的功能：相似历史与合并、来源会话与使用统计、问题原文、关键对话摘要、证据包为空提示。
+- 知识审核页证据截图不可点击放大，且被 `object-cover` 裁切。
+- 历史导入条目「编辑内容」半生效（结构化字段被改而 `body_md` 不变，详情页看不到却影响检索）；改为前端隐藏并由服务端返回 409 兜底。
+- FTS5 不支持 `ALTER TABLE ADD COLUMN` 导致 `body` 列不生效，改为检测缺列后重建并回灌。
+- LIKE 兜底列数由 9 增到 10 时参数填充未同步会导致参数错位。
+- 发布门未校验工具名，卡片可能承诺一个永远调不到的工具。
+
+### Docs
+
+- 新增 `钉钉知识库导入改造方案.md`、`知识库导入格式规范.md`；同步 `数据存储清单.md`。
+- 待办清单新增 D10（两条已发布条目的合并去重，暂不实施）。
+
 ## [0.0.3] - 2026-12-08
 
 ### Fixed
