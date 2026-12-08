@@ -360,6 +360,30 @@ export interface ResourceInfo {
 /** Grouping used by the tool whitelist editor. */
 export type ToolGroup = "read" | "write" | "custom";
 
+/** One day of the member stats trend. */
+export interface MemberStatsDay {
+  /** `YYYY-MM-DD`. */
+  date: string;
+  sessions: number;
+  knowledge: number;
+}
+
+/** 个人统计（工作台「统计查询」）：只统计当前用户自己发起的数据。 */
+export interface MemberStats {
+  range: { from: string; to: string; days: number };
+  overview: {
+    sessions: number;
+    activeDays: number;
+    taskRuns: number;
+    knowledgeSubmitted: number;
+    knowledgePublished: number;
+  };
+  dailyTrend: MemberStatsDay[];
+  byCapability: Array<{ capabilityId: string | null; name: string; count: number }>;
+  statusBreakdown: Array<{ status: string; count: number }>;
+  knowledgeByStatus: Record<string, number>;
+}
+
 /**
  * One entry of the tool catalog served by the backend. The web UI renders exactly
  * this list, so a tool can never be callable without being maintainable on the card.

@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Blocks, BookOpen, ChevronDown, LayoutGrid, LogOut, Settings, Terminal } from "lucide-react";
+import { Blocks, BookOpen, ChevronDown, LayoutGrid, LogOut, Settings, Terminal, TrendingUp } from "lucide-react";
 import { useAuth } from "../../lib/auth.tsx";
 import { cn } from "../../lib/utils.ts";
 import { Button } from "../ui/button.tsx";
@@ -19,6 +19,7 @@ import {
 const NAV = [
   { href: "/", label: "能力中心", icon: LayoutGrid },
   { href: "/knowledge", label: "知识库", icon: BookOpen },
+  { href: "/stats", label: "统计查询", icon: TrendingUp },
 ];
 
 export function AppShell({

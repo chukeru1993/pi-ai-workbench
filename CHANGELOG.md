@@ -11,6 +11,7 @@
 - `scripts/migrate-playbook-attachments.mjs`：把历史条目的证据附件补迁到知识目录（幂等，原上传件保留至会话删除）。
 - **会话硬删除同步清理磁盘**：删除 `data/uploads/<userId>/<sessionId>/`、`data/workspaces/<wid>/<sid>/` 与对应 `uploads` / `knowledge_feedback` 行，路径必须落在 dataRoot 内且目录名等于会话 id。
 - **管理端「数据维护」页**：`/admin/maintenance` 展示孤儿文件报告并一键清理。判定只依据 `agent_sessions.session_file` / `cwd` 与现存会话 id（会话 JSONL 文件名里的 id 与行主键是两套 id，绝不交叉比对）；共享 cwd 目录与知识库自有图片受保护；清理前重新扫描并写审计日志。
+- **成员端「统计查询」页**：`GET /api/workspaces/:wid/mystats?days=N` 按登录用户统计会话概况（总数/活跃天数/执行次数/知识提交与发布数）、日趋势（会话+知识提交双序列）、按能力分布、知识状态分布；`/stats` 页面含 7/30/90 天范围切换与纯 SVG 趋势图。
 - 分页检索接口 `GET /api/playbooks/search-page`，返回 `{ hits, total }`，支持 `limit` / `offset` / `type`。
 - `get_knowledge_image` 工具：把截图作为 image 内容块交给模型，Agent 可直接读图回答配置值、报错原文、按钮位置等问题。
 - `GET /api/tools/catalog`：工具清单唯一来源，能力编辑页与调试台共同渲染。

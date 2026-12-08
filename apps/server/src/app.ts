@@ -13,6 +13,7 @@ import { registerAuthRoutes } from "./auth/routes.ts";
 import { registerCapabilityRoutes } from "./routes/capabilities.ts";
 import { registerPlaybookRoutes } from "./routes/playbooks.ts";
 import { registerTaxonomyRoutes } from "./routes/taxonomy.ts";
+import { registerStatsRoutes } from "./routes/stats.ts";
 import { registerUploadRoutes } from "./routes/uploads.ts";
 import { registerRoutes } from "./routes/index.ts";
 import { imageMimeType, readKnowledgeImage } from "./knowledge-images.ts";
@@ -198,6 +199,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<AppInst
   registerCapabilityRoutes({ server: app, config, database, credentials });
   registerPlaybookRoutes({ server: app, config, database });
   registerTaxonomyRoutes({ server: app, config, database });
+  registerStatsRoutes({ server: app, config, database });
   registerUploadRoutes({ server: app, config, database });
   registerRoutes({ server: app, config, database, runtime, eventBus, extensions, credentials });
   return {

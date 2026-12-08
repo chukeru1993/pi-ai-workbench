@@ -13,6 +13,9 @@ const packageVersion = (() => {
 
 const config: NextConfig = {
   reactStrictMode: true,
+  // Remove the Next.js dev badge ("N") from the page corner: it overlaps the
+  // app's own UI and means nothing to team members.
+  devIndicators: false,
   env: { NEXT_PUBLIC_APP_VERSION: packageVersion },
   // Offline deployment: emit a self-contained server bundle under .next/standalone.
   // The build script runs with cwd=apps/web, so the tracing root is the monorepo root.

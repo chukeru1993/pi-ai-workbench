@@ -4,7 +4,7 @@ import type {
   AgentProfileInfo, AppAgentEvent, AuthMeInfo, CapabilityDetail, ExtensionDescriptor, SessionInfo,
   SkillDescriptor, TaskInfo, UploadInfo, UserInfo, WorkspaceInfo, SessionMessage, PlaybookInfo,
   KnowledgeEvidence, KnowledgeFeedbackResult, KnowledgeSearchHit, KnowledgeSimilarMatch,
-  KnowledgeStats, TaxonomyInfo, ToolCatalogEntry,
+  KnowledgeStats, TaxonomyInfo, ToolCatalogEntry, MemberStats,
 } from "@workbench/shared";
 
 export interface OrphanItemView {
@@ -236,6 +236,9 @@ export const apiClient = {
   tasks: () => api<TaskInfo[]>(`/workspaces/${WORKSPACE_ID}/tasks`),
   taskDetail: (taskId: string) => api<TaskInfo & { execution: SessionMessage[] }>(`/workspaces/${WORKSPACE_ID}/tasks/${taskId}`),
   settings: () => api<Record<string, unknown>>(`/workspaces/${WORKSPACE_ID}/settings`),
+  /** 个人统计（统计查询页）：days 为时间范围天数。 */
+  memberStats: (days: number) =>
+    api<MemberStats>(`/workspaces/${WORKSPACE_ID}/mystats?days=${days}`),
   profiles: () =>
     api<{ profiles: AgentProfileInfo[] }>(`/workspaces/${WORKSPACE_ID}/settings`).then((s) => s.profiles),
   updateProfile: (id: string, input: {
