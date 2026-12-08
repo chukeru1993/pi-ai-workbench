@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   BarChart3,
   Blocks,
+  DatabaseBackup,
   LayoutGrid,
   ScrollText,
   ShieldCheck,
@@ -27,6 +28,7 @@ const NAV = [
   { href: "/admin/playbooks", label: "知识审核", icon: ShieldCheck },
   { href: "/admin/taxonomy", label: "知识分类", icon: Tags },
   { href: "/admin/knowledge", label: "知识看板", icon: BarChart3 },
+  { href: "/admin/maintenance", label: "数据维护", icon: DatabaseBackup },
   { href: "/admin/audit", label: "审计与状态", icon: ScrollText },
 ];
 

@@ -7,6 +7,29 @@ import type {
   KnowledgeStats, TaxonomyInfo, ToolCatalogEntry,
 } from "@workbench/shared";
 
+export interface OrphanItemView {
+  path: string;
+  displayPath: string;
+  sizeBytes: number;
+  files: number;
+}
+
+export interface OrphanReport {
+  sessionFiles: OrphanItemView[];
+  workspaceDirs: OrphanItemView[];
+  uploadDirs: OrphanItemView[];
+  danglingUploadRows: number;
+  danglingFeedbackRows: number;
+}
+
+export interface CleanupResult {
+  deletedFiles: number;
+  deletedDirs: number;
+  freedBytes: number;
+  danglingUploadRows: number;
+  danglingFeedbackRows: number;
+}
+
 /** Active workspace: dev default until /auth/me resolves the principal's workspace. */
 let WORKSPACE_ID = process.env.NEXT_PUBLIC_WORKSPACE_ID ?? "default";
 
@@ -82,6 +105,12 @@ export const apiClient = {
       }),
   },
   admin: {
+    maintenance: {
+      /** Orphan report; safe to call repeatedly — it never deletes anything. */
+      scan: () => api<OrphanReport>("/admin/maintenance/orphans"),
+      clean: () =>
+        api<CleanupResult>("/admin/maintenance/orphans/clean", { method: "POST" }),
+    },
     users: () => api<UserInfo[]>("/admin/users"),
     createUser: (input: { username: string; displayName: string; role?: string; password?: string }) =>
       api<{ user: UserInfo; initialPassword?: string }>("/admin/users", {

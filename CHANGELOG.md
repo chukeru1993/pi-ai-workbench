@@ -10,6 +10,7 @@
 - **沉淀时附件转存**：提交知识条目时把证据附件复制到 `data/knowledge/<playbookId>/` 并重命名为 `01-N.ext`，同时写入 `images_json`——知识条目自此拥有自己的图片副本。
 - `scripts/migrate-playbook-attachments.mjs`：把历史条目的证据附件补迁到知识目录（幂等，原上传件保留至会话删除）。
 - **会话硬删除同步清理磁盘**：删除 `data/uploads/<userId>/<sessionId>/`、`data/workspaces/<wid>/<sid>/` 与对应 `uploads` / `knowledge_feedback` 行，路径必须落在 dataRoot 内且目录名等于会话 id。
+- **管理端「数据维护」页**：`/admin/maintenance` 展示孤儿文件报告并一键清理。判定只依据 `agent_sessions.session_file` / `cwd` 与现存会话 id（会话 JSONL 文件名里的 id 与行主键是两套 id，绝不交叉比对）；共享 cwd 目录与知识库自有图片受保护；清理前重新扫描并写审计日志。
 - 分页检索接口 `GET /api/playbooks/search-page`，返回 `{ hits, total }`，支持 `limit` / `offset` / `type`。
 - `get_knowledge_image` 工具：把截图作为 image 内容块交给模型，Agent 可直接读图回答配置值、报错原文、按钮位置等问题。
 - `GET /api/tools/catalog`：工具清单唯一来源，能力编辑页与调试台共同渲染。

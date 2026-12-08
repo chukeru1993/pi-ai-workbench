@@ -13,6 +13,7 @@ import { EventBus } from "../event-bus.ts";
 import type { ExtensionManager } from "../extension-manager.ts";
 import { resolveStoredPath, toStoredPath } from "../storage-paths.ts";
 import { deleteSessionFiles } from "../session-cleanup.ts";
+import { scanOrphans, cleanOrphans } from "../maintenance.ts";
 import { APP_VERSION } from "../version.ts";
 
 export interface RouteDeps {
@@ -120,6 +121,23 @@ export function registerRoutes({ server, config, database, runtime, eventBus, ex
     workspaceMode: config.devAuth ? "dev-single-user" : "production",
     tools: toolCatalog().map((tool) => tool.name),
   }));
+
+  // ---- Admin maintenance: orphan scan & cleanup (docs/数据存储清单.md §10) ----
+
+  server.get("/api/admin/maintenance/orphans", async () => scanOrphans(database, config.dataRoot));
+
+  server.post("/api/admin/maintenance/orphans/clean", async (request) => {
+    const result = cleanOrphans(database, config.dataRoot);
+    repo.appendAudit({
+      workspaceId: workspaceIdOf(request, config),
+      userId: actorId(request),
+      action: "maintenance.cleanup",
+      resourceType: "maintenance",
+      resourceId: "orphans",
+      detail: `files=${result.deletedFiles} dirs=${result.deletedDirs} freed=${result.freedBytes} uploadsRows=${result.danglingUploadRows} feedbackRows=${result.danglingFeedbackRows}`,
+    });
+    return result;
+  });
 
   // Single source for the capability editor's tool checklist. Serving it (instead of
   // a static list in the web app) is what guarantees a tool cannot be callable
