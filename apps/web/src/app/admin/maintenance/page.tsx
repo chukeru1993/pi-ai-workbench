@@ -1,17 +1,23 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { DatabaseBackup, FileWarning, Loader2, Trash2 } from "lucide-react";
+import { DatabaseBackup, FileWarning, HardDriveDownload, Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { OrphanItemView } from "../../../lib/api";
-import { apiClient, type CleanupResult, type OrphanReport } from "../../../lib/api";
+import { apiClient, type BackupEntryView, type CleanupResult, type OrphanReport } from "../../../lib/api";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import { Card } from "../../../components/ui/card";
 import { useConfirm } from "../../../components/ui/confirm-dialog";
 
 const formatBytes = (bytes: number): string =>
-  bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : bytes > 0 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : "0";
+
+const formatDateTime = (value: string): string => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString("zh-CN", { hour12: false });
+};
 
 interface GroupConfig {
   key: keyof Pick<OrphanReport, "sessionFiles" | "workspaceDirs" | "uploadDirs">;
@@ -103,8 +109,21 @@ export default function MaintenancePage() {
     if (ok) cleanMutation.mutate();
   };
 
+  const backupQuery = useQuery({
+    queryKey: ["maintenance", "backups"],
+    queryFn: () => apiClient.admin.maintenance.backups(),
+  });
+  const backupMutation = useMutation({
+    mutationFn: () => apiClient.admin.maintenance.createBackup(),
+    onSuccess: (entry: BackupEntryView) => {
+      toast.success(`备份完成：${entry.name}（${formatBytes(entry.sizeBytes)}）`);
+      void queryClient.invalidateQueries({ queryKey: ["maintenance", "backups"] });
+    },
+    onError: (error) => toast.error(`备份失败：${error instanceof Error ? error.message : String(error)}`),
+  });
+
   return (
-    <div className="mx-auto grid w-full max-w-5xl gap-4 p-4 md:p-6">
+    <div className="mx-auto grid w-full max-w-6xl gap-4 p-4 md:p-6">
       {dialog}
       <Card className="p-5">
         <div className="flex flex-wrap items-start gap-3">
@@ -114,10 +133,10 @@ export default function MaintenancePage() {
               数据维护
             </h1>
             <p className="text-xs text-muted-foreground">
-              扫描 data/ 下不再被数据库引用的文件（会话 JSONL、工作目录、附件目录）。判定只依据
-              agent_sessions 的 <code className="font-mono">session_file</code> /{" "}
-              <code className="font-mono">cwd</code> 字段与现存会话 id，不猜测文件名。知识库自有图片
-              （data/knowledge/）不参与清理。
+              左侧清理 data/ 下不再被数据库引用的文件（判定只依据 agent_sessions 的{" "}
+              <code className="font-mono">session_file</code> / <code className="font-mono">cwd</code>{" "}
+              字段与现存会话 id）；右侧把数据库、会话、知识库、附件等有价值内容打包备份到
+              data/backups/。知识库自有图片（data/knowledge/）不参与清理、参与备份。
             </p>
           </div>
           <Button variant="outline" size="sm" onClick={() => scanQuery.refetch()} disabled={scanQuery.isFetching}>
@@ -125,7 +144,6 @@ export default function MaintenancePage() {
             重新扫描
           </Button>
         </div>
-
         {scanQuery.isError && (
           <p className="mt-3 flex items-center gap-1.5 rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">
             <FileWarning className="size-3.5" />
@@ -134,40 +152,100 @@ export default function MaintenancePage() {
         )}
       </Card>
 
-      {groups.map((group) => (
-        <Card key={group.key} className="p-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-sm font-medium">{group.title}</h2>
-            <Badge variant={group.items.length > 0 ? "warning" : "secondary"}>
-              {group.items.length === 0 ? "无孤儿" : `${group.items.length} 项`}
-            </Badge>
-            <span className="text-[11px] text-muted-foreground">{group.description}</span>
-          </div>
-          {group.items.length > 0 && (
-            <div className="mt-3">
-              <GroupTable items={group.items} />
-            </div>
-          )}
-        </Card>
-      ))}
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        {/* 左：孤儿清理 */}
+        <div className="grid gap-4">
+          {groups.map((group) => (
+            <Card key={group.key} className="p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-medium">{group.title}</h2>
+                <Badge variant={group.items.length > 0 ? "warning" : "secondary"}>
+                  {group.items.length === 0 ? "无孤儿" : `${group.items.length} 项`}
+                </Badge>
+              </div>
+              <p className="mt-1 text-[11px] text-muted-foreground">{group.description}</p>
+              {group.items.length > 0 && (
+                <div className="mt-3">
+                  <GroupTable items={group.items} />
+                </div>
+              )}
+            </Card>
+          ))}
 
-      <Card className="p-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex-1 text-xs text-muted-foreground">
-            {report
-              ? `当前孤儿合计 ${totalItems} 项 / ${formatBytes(totalBytes)}` +
-                (danglingRows > 0 ? `，另有指向已删除会话的记录 ${danglingRows} 条` : "")
-              : "扫描中…"}
-          </div>
-          <Button variant="destructive" size="sm" onClick={handleClean} disabled={totalItems + danglingRows === 0 || cleanMutation.isPending}>
-            {cleanMutation.isPending ? <Loader2 className="size-3 animate-spin" /> : <Trash2 className="size-3" />}
-            清理孤儿文件
-          </Button>
+          <Card className="p-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex-1 text-xs text-muted-foreground">
+                {report
+                  ? `当前孤儿合计 ${totalItems} 项 / ${formatBytes(totalBytes)}` +
+                    (danglingRows > 0 ? `，另有指向已删除会话的记录 ${danglingRows} 条` : "")
+                  : "扫描中…"}
+              </div>
+              <Button variant="destructive" size="sm" onClick={handleClean} disabled={totalItems + danglingRows === 0 || cleanMutation.isPending}>
+                {cleanMutation.isPending ? <Loader2 className="size-3 animate-spin" /> : <Trash2 className="size-3" />}
+                清理孤儿文件
+              </Button>
+            </div>
+            <p className="mt-2 text-[11px] text-muted-foreground">
+              清理前会重新扫描并以届时结果为准；清理动作写入审计日志（maintenance.cleanup）。
+            </p>
+          </Card>
         </div>
-        <p className="mt-2 text-[11px] text-muted-foreground">
-          清理前会重新扫描并以届时结果为准；清理动作写入审计日志（maintenance.cleanup）。
-        </p>
-      </Card>
+
+        {/* 右：数据备份 */}
+        <Card className="p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="flex items-center gap-1.5 text-sm font-medium">
+              <HardDriveDownload className="size-4" />
+              数据备份
+            </h2>
+            <Badge variant={backupQuery.data && backupQuery.data.length > 0 ? "info" : "secondary"}>
+              {backupQuery.data ? `${backupQuery.data.length} 份` : "…"}
+            </Badge>
+          </div>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            打包 workbench.db（一致性快照）+ sessions + knowledge + uploads + workspaces 到{" "}
+            <code className="font-mono">data/backups/&lt;时间戳&gt;/</code>，含 manifest.json。恢复：停服后用备份
+            目录内容覆盖 data/（保留 .env）再重启。
+          </p>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Button size="sm" onClick={() => backupMutation.mutate()} disabled={backupMutation.isPending}>
+              {backupMutation.isPending ? <Loader2 className="size-3 animate-spin" /> : <HardDriveDownload className="size-3" />}
+              立即备份
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => backupQuery.refetch()} disabled={backupQuery.isFetching}>
+              刷新列表
+            </Button>
+          </div>
+          {backupQuery.isError && (
+            <p className="mt-2 flex items-center gap-1.5 rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              <FileWarning className="size-3.5" />
+              备份列表加载失败
+            </p>
+          )}
+
+          <div className="mt-3 grid gap-2">
+            {(backupQuery.data ?? []).map((backup: BackupEntryView) => (
+              <div key={backup.name} className="rounded-md border border-border p-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-xs font-medium">{backup.name}</span>
+                  <span className="text-[11px] text-muted-foreground">{formatDateTime(backup.createdAt)}</span>
+                  <Badge variant="secondary" className="ml-auto">{formatBytes(backup.sizeBytes)}</Badge>
+                </div>
+                <div className="mt-1 text-[11px] text-muted-foreground">
+                  数据库 {formatBytes(backup.databaseSizeBytes)} · 会话 {backup.parts.sessions?.files ?? 0} 文件 · 知识图片{" "}
+                  {backup.parts.knowledge?.files ?? 0} 文件 · 附件 {backup.parts.uploads?.files ?? 0} 文件 · 工作区{" "}
+                  {backup.parts.workspaces?.files ?? 0} 文件
+                </div>
+              </div>
+            ))}
+            {backupQuery.data && backupQuery.data.length === 0 && (
+              <p className="text-[11px] text-muted-foreground">还没有备份。建议在删除会话、批量操作或每次重要变更后手动备份一次。</p>
+            )}
+          </div>
+          <p className="mt-2 text-[11px] text-muted-foreground">备份动作写入审计日志（maintenance.backup）。备份暂不自动删除，磁盘紧张时可手动清理旧目录。</p>
+        </Card>
+      </div>
     </div>
   );
 }

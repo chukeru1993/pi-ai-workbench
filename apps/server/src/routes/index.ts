@@ -14,6 +14,7 @@ import type { ExtensionManager } from "../extension-manager.ts";
 import { resolveStoredPath, toStoredPath } from "../storage-paths.ts";
 import { deleteSessionFiles } from "../session-cleanup.ts";
 import { scanOrphans, cleanOrphans } from "../maintenance.ts";
+import { createBackup, listBackups } from "../backup.ts";
 import { APP_VERSION } from "../version.ts";
 
 export interface RouteDeps {
@@ -137,6 +138,21 @@ export function registerRoutes({ server, config, database, runtime, eventBus, ex
       detail: `files=${result.deletedFiles} dirs=${result.deletedDirs} freed=${result.freedBytes} uploadsRows=${result.danglingUploadRows} feedbackRows=${result.danglingFeedbackRows}`,
     });
     return result;
+  });
+
+  server.get("/api/admin/maintenance/backups", async () => listBackups(config.dataRoot));
+
+  server.post("/api/admin/maintenance/backups", async (request) => {
+    const entry = await createBackup(database, config.dataRoot);
+    repo.appendAudit({
+      workspaceId: workspaceIdOf(request, config),
+      userId: actorId(request),
+      action: "maintenance.backup",
+      resourceType: "backup",
+      resourceId: entry.name,
+      detail: `size=${entry.sizeBytes} db=${entry.databaseSizeBytes}`,
+    });
+    return entry;
   });
 
   // Single source for the capability editor's tool checklist. Serving it (instead of
@@ -454,7 +470,26 @@ export function registerRoutes({ server, config, database, runtime, eventBus, ex
 
   server.get("/api/workspaces/:wid/audit", async (request) => {
     const { wid } = request.params as { wid: string };
-    return repo.listAudit(wid);
+    const query = (request.query ?? {}) as {
+      userId?: string;
+      action?: string;
+      resourceType?: string;
+      from?: string;
+      to?: string;
+      limit?: string;
+      offset?: string;
+    };
+    const str = (value: string | undefined) => (value && value.trim() ? value.trim() : undefined);
+    const num = (value: string | undefined) => (value && Number.isFinite(Number(value)) ? Number(value) : undefined);
+    return repo.queryAuditLogs(wid, {
+      userId: str(query.userId),
+      action: str(query.action),
+      resourceType: str(query.resourceType),
+      from: str(query.from),
+      to: str(query.to),
+      limit: num(query.limit),
+      offset: num(query.offset),
+    });
   });
 
   server.get("/api/workspaces/:wid/extensions", async (request) => {

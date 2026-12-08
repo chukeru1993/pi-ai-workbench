@@ -4,7 +4,7 @@ import type {
   AgentProfileInfo, AppAgentEvent, AuthMeInfo, CapabilityDetail, ExtensionDescriptor, SessionInfo,
   SkillDescriptor, TaskInfo, UploadInfo, UserInfo, WorkspaceInfo, SessionMessage, PlaybookInfo,
   KnowledgeEvidence, KnowledgeFeedbackResult, KnowledgeSearchHit, KnowledgeSimilarMatch,
-  KnowledgeStats, TaxonomyInfo, ToolCatalogEntry, MemberStats,
+  KnowledgeStats, TaxonomyInfo, ToolCatalogEntry, MemberStats, AuditLogInfo,
 } from "@workbench/shared";
 
 export interface OrphanItemView {
@@ -20,6 +20,24 @@ export interface OrphanReport {
   uploadDirs: OrphanItemView[];
   danglingUploadRows: number;
   danglingFeedbackRows: number;
+}
+
+export interface BackupPartStats {
+  files: number;
+  sizeBytes: number;
+}
+
+export interface BackupEntryView {
+  name: string;
+  createdAt: string;
+  sizeBytes: number;
+  databaseSizeBytes: number;
+  parts: Record<string, BackupPartStats>;
+}
+
+export interface AuditQueryResult {
+  items: AuditLogInfo[];
+  total: number;
 }
 
 export interface CleanupResult {
@@ -110,6 +128,9 @@ export const apiClient = {
       scan: () => api<OrphanReport>("/admin/maintenance/orphans"),
       clean: () =>
         api<CleanupResult>("/admin/maintenance/orphans/clean", { method: "POST" }),
+      backups: () => api<BackupEntryView[]>("/admin/maintenance/backups"),
+      createBackup: () =>
+        api<BackupEntryView>("/admin/maintenance/backups", { method: "POST" }),
     },
     users: () => api<UserInfo[]>("/admin/users"),
     createUser: (input: { username: string; displayName: string; role?: string; password?: string }) =>
@@ -239,6 +260,14 @@ export const apiClient = {
   /** 个人统计（统计查询页）：days 为时间范围天数。 */
   memberStats: (days: number) =>
     api<MemberStats>(`/workspaces/${WORKSPACE_ID}/mystats?days=${days}`),
+  /** 审计查询（管理端）：action 为前缀匹配。 */
+  auditLogs: (filters: { userId?: string; action?: string; resourceType?: string; from?: string; to?: string; limit?: number; offset?: number }) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(filters)) {
+      if (value !== undefined && value !== "") params.set(key, String(value));
+    }
+    return api<AuditQueryResult>(`/workspaces/${WORKSPACE_ID}/audit?${params.toString()}`);
+  },
   profiles: () =>
     api<{ profiles: AgentProfileInfo[] }>(`/workspaces/${WORKSPACE_ID}/settings`).then((s) => s.profiles),
   updateProfile: (id: string, input: {

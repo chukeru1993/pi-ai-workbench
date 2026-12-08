@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, gte, like, lte, sql } from "drizzle-orm";
 import type { WorkbenchDatabase } from "./client.ts";
 import {
   agentProfiles,
@@ -1213,6 +1213,44 @@ export class Repository {
       .limit(limit)
       .all()
       .map((row) => ({ ...row }));
+  }
+
+  /**
+   * Filtered audit query for the admin audit page (M5). Dates compare the local
+   * date prefix of `created_at` (`YYYY-MM-DD`), matching how logs are written.
+   */
+  queryAuditLogs(
+    workspaceId: string,
+    filters: {
+      userId?: string | null;
+      action?: string | null;
+      resourceType?: string | null;
+      from?: string | null;
+      to?: string | null;
+      limit?: number;
+      offset?: number;
+    } = {},
+  ): { items: AuditLogInfo[]; total: number } {
+    const conditions = [eq(auditLogs.workspaceId, workspaceId)];
+    if (filters.userId) conditions.push(eq(auditLogs.userId, filters.userId));
+    if (filters.action) conditions.push(like(auditLogs.action, `${filters.action}%`));
+    if (filters.resourceType) conditions.push(eq(auditLogs.resourceType, filters.resourceType));
+    if (filters.from) conditions.push(gte(sql`substr(${auditLogs.createdAt}, 1, 10)`, filters.from));
+    if (filters.to) conditions.push(lte(sql`substr(${auditLogs.createdAt}, 1, 10)`, filters.to));
+    const where = and(...conditions);
+    const limit = Math.min(Math.max(filters.limit ?? 50, 1), 200);
+    const offset = Math.max(filters.offset ?? 0, 0);
+    const items = this.w.db
+      .select()
+      .from(auditLogs)
+      .where(where)
+      .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
+      .limit(limit)
+      .offset(offset)
+      .all()
+      .map((row) => ({ ...row }));
+    const total = this.w.db.select({ value: count() }).from(auditLogs).where(where).all()[0]?.value ?? 0;
+    return { items, total: Number(total) };
   }
 }
 

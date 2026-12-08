@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.0] - 2026-12-08
+
+### Added
+
+- **数据备份（数据维护页右栏）**：`POST|GET /api/admin/maintenance/backups`。一键把 workbench.db（SQLite backup API 一致性快照，WAL 安全）+ sessions + knowledge + uploads + workspaces 打包到 `data/backups/<时间戳>/`，含 manifest.json；列表展示各部分文件数与体积。恢复 = 停服后整目录覆盖 data/（保留 .env）再重启。备份动作写审计日志（maintenance.backup）。G7 备份欠账的手动部分落地。
+- **审计查询页（M5 收尾）**：`repo.queryAuditLogs`（操作者/动作前缀/资源类型/日期范围过滤 + 分页 total）+ `GET /api/workspaces/:wid/audit` 扩展查询参数；`/admin/audit` 占位页替换为过滤器 + 表格 + 分页的正式页面，动作本地化、删除/下架类红色标记。
+- 孤儿扫描与备份在「数据维护」页**分栏展示**（左清理 / 右备份）。
+
+### Docs
+
+- 文档审计：architecture.md（v0.1.0 横幅 + 修正 6 处过时行 + 补 5 行决策）、pi-upgrade.md（工具白名单语义变更）、前端重构方案.md（状态改已完成）、知识库沉淀与检索落地方案.md（排序权重过时标记）、migration.md（Git 已建立）；待办清单新增 A14（审计页，本期完成）与 G 节数据治理欠账（G1–G7）。
+
 ## [0.1.0] - 2026-12-08
 
 ### Added
