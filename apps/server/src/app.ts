@@ -83,19 +83,77 @@ export async function createApp(options: CreateAppOptions = {}): Promise<AppInst
     });
   const logDir = join(config.dataRoot, "logs");
   mkdirSync(logDir, { recursive: true });
-  const logFile = join(logDir, `workbench-${new Date().toISOString().slice(0, 10)}.log`);
   const logLevel = process.env.WORKBENCH_LOG_LEVEL ?? "info";
-  const levelValue: Record<string, number> = { trace: 10, debug: 20, info: 30, warn: 40, error: 50 };
+  const levelValue: Record<string, number> = { trace: 10, debug: 20, info: 30, warn: 40, error: 50, fatal: 60 };
   const threshold = levelValue[logLevel] ?? 30;
+  const pad = (value: number, width = 2) => String(value).padStart(width, "0");
+  // 统一用服务器本地时间，并带上时区偏移；避免 UTC 日志看起来"慢 8 小时"。
+  const localTimestamp = (date: Date) => {
+    const offset = -date.getTimezoneOffset();
+    const sign = offset >= 0 ? "+" : "-";
+    const abs = Math.abs(offset);
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)} ${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
+  };
+  const localDateStamp = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  const logFile = join(logDir, `workbench-${localDateStamp(new Date())}.log`);
+  const levelName = (level: unknown) => {
+    if (typeof level === "number") {
+      const name = Object.keys(levelValue).find((key) => levelValue[key] === level);
+      return (name ?? String(level)).toUpperCase();
+    }
+    return String(level ?? "info").toUpperCase();
+  };
+  const levelNumber = (level: unknown) =>
+    typeof level === "number" ? level : (levelValue[String(level ?? "info")] ?? 30);
+  const formatValue = (value: unknown): string => {
+    if (value === null || value === undefined) return "-";
+    if (typeof value === "string") return /[\s"=]/.test(value) ? JSON.stringify(value) : value;
+    if (typeof value === "object") return JSON.stringify(value);
+    return String(value);
+  };
+  const formatEntry = (entry: Record<string, unknown>) => {
+    const time = typeof entry.time === "number" ? new Date(entry.time) : new Date();
+    const rest = { ...entry };
+    delete rest.time;
+    delete rest.level;
+    delete rest.msg;
+    const message = typeof entry.msg === "string" ? entry.msg : entry.msg === undefined ? "-" : JSON.stringify(entry.msg);
+    const fields = Object.entries(rest)
+      .filter(([, value]) => value !== undefined && value !== null)
+      .map(([key, value]) => `${key}=${formatValue(value)}`)
+      .join(" ");
+    return `${localTimestamp(time)} ${levelName(entry.level).padEnd(5)} ${message}${fields ? ` ${fields}` : ""}`;
+  };
   const writeLog = (entry: Record<string, unknown>) => {
-    if ((levelValue[String(entry.level)] ?? 30) < threshold) return;
+    if (levelNumber(entry.level) < threshold) return;
+    const line = formatEntry(entry);
     try {
-      appendFileSync(logFile, `${JSON.stringify({ time: new Date().toISOString(), ...entry })}\n`);
+      appendFileSync(logFile, `${line}\n`);
     } catch (error) {
       console.error("[server] log write error", error);
     }
+    process.stdout.write(`${line}\n`);
   };
-  const app = Fastify({ logger: { level: logLevel } });
+  const app = Fastify({
+    // 请求日志只保留下面 onResponse 里的单行摘要，避免和 Fastify 默认的
+    // incoming request / request completed 三行重复。
+    disableRequestLogging: true,
+    logger: {
+      level: logLevel,
+      base: null,
+      timestamp: false,
+      // Fastify/pino 的输出也走同一套格式化，控制台和文件里不再出现原始 JSON 行。
+      stream: {
+        write(line: string) {
+          try {
+            writeLog(JSON.parse(line) as Record<string, unknown>);
+          } catch {
+            process.stdout.write(line);
+          }
+        },
+      },
+    },
+  });
   writeLog({ level: "info", msg: "workbench starting", version: APP_VERSION, logFile });
   app.addHook("onResponse", async (request, reply) => {
     writeLog({
@@ -105,6 +163,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<AppInst
       url: request.url,
       status: reply.statusCode,
       ms: Math.round(reply.elapsedTime),
+      ip: request.ip,
     });
   });
   app.addHook("onError", async (request, _reply, error) => {

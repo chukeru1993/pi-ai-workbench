@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.0.3] - 2026-12-08
+
+### Fixed
+
+- 局域网通过 `http://服务器IP` 访问时 `crypto.randomUUID` 不可用导致的页面报错；前端统一改用带降级实现的 `newId()`。
+- 后端日志改为可读单行文本（服务器本地时间 + 时区偏移），Fastify/Pino 输出走同一格式化，移除重复的请求日志。
+
+### Changed
+
+- Windows 包的 Node 运行时不再包含 `npm` / `npx` / `corepack` 及其 `node_modules`，减少上万个文件。
+- 每次打包自动生成 `UPGRADE.txt`：明确每次必须替换、按依赖指纹决定、绝对不能动的目录，并附可复制的 `robocopy` 命令。
+
 ## [0.0.2] - 2026-12-07
 
 ### Fixed

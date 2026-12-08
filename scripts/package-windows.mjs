@@ -24,6 +24,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createConnection } from "node:net";
 import { fileURLToPath } from "node:url";
 
@@ -206,6 +207,68 @@ async function downloadExternalTools() {
   rmSync(extractDir, { recursive: true, force: true });
 }
 
+function shortHash(parts) {
+  return createHash("sha256").update(parts.join("\n")).digest("hex").slice(0, 16);
+}
+
+/** 生成随包发布的升级范围说明：哪些必须替换、哪些按指纹跳过、哪些绝对不能动。 */
+function prepareUpgradeGuide() {
+  const lockfile = readFileSync(join(root, "pnpm-lock.yaml"), "utf8");
+  const serverDepsHash = shortHash([lockfile, readFileSync(join(root, "apps/server/package.json"), "utf8")]);
+  const webDepsHash = shortHash([lockfile, readFileSync(join(root, "apps/web/package.json"), "utf8")]);
+  const tools = EXTERNAL_TOOLS.map((tool) => tool.binary).join(", ");
+  const guide = `Pi AI Workbench 升级说明（打包时自动生成）
+版本: ${appVersion}
+Node 运行时: ${NODE_DIR_NAME}
+外部工具: ${tools}
+
+一、每次升级必须替换
+  bin\\
+  app\\apps\\server\\dist\\
+  app\\apps\\server\\package.json
+  app\\apps\\web\\server.js
+  app\\apps\\web\\.next\\
+  app\\apps\\web\\public\\        （新包存在时）
+  app\\node_modules\\@workbench\\    Workbench 自有包（shared/database/extensions/agent-runtime）
+  app\\resources\\              （覆盖同名文件，不删除服务器上额外添加的 skill）
+  app\\.env.example
+  start-all.bat / start-server.bat / start-web.bat / stop-all.bat / open-firewall.bat
+  VERSION / README-Windows.md / UPGRADE.txt
+
+二、按“依赖指纹”决定，指纹相同就不用替换
+  app\\node_modules\\             后端依赖
+  app\\apps\\web\\node_modules\\    前端依赖
+  比较方法：打开旧包的 UPGRADE.txt，对比末尾“依赖指纹”；相同则跳过对应目录。
+
+三、绝对不要动
+  app\\data\\     数据库、会话、上传、日志
+  app\\.env      密钥与模型配置
+  node\\         Node 运行时（与旧包 Node 运行时一致时不用替换）
+
+四、在旧安装目录打开 cmd，按需执行（<新包> 换成新包解压目录）
+  robocopy "<新包>\\bin" "%CD%\\bin" /MIR
+  robocopy "<新包>\\app\\apps\\server\\dist" "%CD%\\app\\apps\\server\\dist" /MIR
+  robocopy "<新包>\\app\\apps\\web" "%CD%\\app\\apps\\web" /MIR /XD node_modules
+  robocopy "<新包>\\app\\node_modules\\@workbench" "%CD%\\app\\node_modules\\@workbench" /MIR
+  robocopy "<新包>\\app\\resources" "%CD%\\app\\resources" /E
+  copy /Y "<新包>\\app\\apps\\server\\package.json" "%CD%\\app\\apps\\server\\package.json"
+  copy /Y "<新包>\\app\\.env.example" "%CD%\\app\\.env.example"
+  copy /Y "<新包>\\start-*.bat" "%CD%"
+  copy /Y "<新包>\\VERSION" "<新包>\\README-Windows.md" "<新包>\\UPGRADE.txt" "%CD%"
+  指纹不同时再执行：
+  robocopy "<新包>\\app\\node_modules" "%CD%\\app\\node_modules" /MIR
+  robocopy "<新包>\\app\\apps\\web\\node_modules" "%CD%\\app\\apps\\web\\node_modules" /MIR
+  Node 运行时变化时再执行：
+  robocopy "<新包>\\node" "%CD%\\node" /MIR
+
+五、依赖指纹
+  后端依赖: ${serverDepsHash}
+  前端依赖: ${webDepsHash}
+`;
+  writeFileSync(join(stageDir, "UPGRADE.txt"), guide);
+  log("wrote UPGRADE.txt");
+}
+
 async function downloadNodeRuntime() {
   if (!existsSync(nodeZip)) {
     mkdirSync(nodeCacheDir, { recursive: true });
@@ -224,6 +287,22 @@ async function downloadNodeRuntime() {
   const extracted = join(nodeExtractDir, NODE_DIR_NAME);
   assertPosition(existsSync(join(extracted, "node.exe")), `Node runtime missing: ${extracted}`);
   cpSync(extracted, join(stageDir, "node"), { recursive: true });
+  // 运行时只需要 node.exe；官方包里的 npm/corepack 会带入上万个文件，
+  // 既增大升级包，也让覆盖/对比变得很慢。
+  for (const entry of [
+    "node_modules",
+    "npm",
+    "npm.cmd",
+    "npm.ps1",
+    "npx",
+    "npx.cmd",
+    "npx.ps1",
+    "corepack",
+    "corepack.cmd",
+    "install_tools.bat",
+  ]) {
+    rmSync(join(stageDir, "node", entry), { recursive: true, force: true });
+  }
 }
 
 function prepareServerDependencies() {
@@ -333,6 +412,8 @@ function assertPackageShape() {
   assertPosition(existsSync(join(appDir, "apps/web/server.js")), "web server missing");
   assertPosition(existsSync(join(appDir, "node_modules/@workbench/agent-runtime/dist/index.js")), "workspace packages missing");
   assertPosition(existsSync(join(stageDir, "node/node.exe")), "Node runtime missing");
+  assertPosition(!existsSync(join(stageDir, "node/node_modules")), "node runtime must not contain npm modules");
+  assertPosition(existsSync(join(stageDir, "UPGRADE.txt")), "UPGRADE.txt missing");
   for (const tool of EXTERNAL_TOOLS) {
     assertPosition(existsSync(join(stageDir, "bin", tool.binary)), `${tool.binary} missing from bin/`);
   }
@@ -486,6 +567,7 @@ async function main() {
   prepareAppAssets();
   await downloadNodeRuntime();
   await downloadExternalTools();
+  prepareUpgradeGuide();
 
   removeJunkFiles(stageDir);
   const links = collectSymlinks(stageDir);

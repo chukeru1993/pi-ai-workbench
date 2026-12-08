@@ -84,7 +84,7 @@ packages/
 | `workbench.db` | 业务库：用户、会话元数据、任务、上传记录、能力、方案、审计 | 需备份 |
 | `sessions/<workspaceId>/<timestamp>_<piSessionId>.jsonl` | Pi 会话转录：消息、工具调用、图片 base64 | history 的事实来源；hard delete 会删文件 |
 | `uploads/<userId>/<sessionId>/<uploadId>-<name>` | 原始附件 | 按用户+会话隔离；内容走 `/api/uploads/:id/content`；暂不自动清理（Q9） |
-| `logs/workbench-YYYY-MM-DD.log` | 后端 JSON 行日志 | Fastify/Pino；同时输出控制台；可用 `WORKBENCH_LOG_LEVEL` 调整级别 |
+| `logs/workbench-YYYY-MM-DD.log` | 后端可读文本日志（本地时间 + 时区偏移） | Fastify/Pino 输出走同一套格式化；同时输出控制台；可用 `WORKBENCH_LOG_LEVEL` 调整级别 |
 | `workspaces/<workspaceId>/<sessionId>/` | Agent 工作目录（cwd），按会话隔离 | 工具写文件落这里；旧会话在恢复时自动迁移到会话目录 |
 | `secure/auth.json` | 历史遗留凭证模板 | 运行时已不读取，可删除 |
 

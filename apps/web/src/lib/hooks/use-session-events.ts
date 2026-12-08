@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppAgentEvent, SessionMessage } from "@workbench/shared";
 import { subscribeEvents } from "../api.ts";
+import { newId } from "../id.ts";
 import type { ToolCallView } from "../tool-calls.ts";
 
 interface Options {
@@ -168,7 +169,7 @@ export function useSessionEvents(
     setMessages((current) => [
       ...current,
       {
-        id: crypto.randomUUID(),
+        id: newId(),
         role: "user",
         content: text,
         timestamp: new Date().toISOString(),

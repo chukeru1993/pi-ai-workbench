@@ -5,6 +5,7 @@ import type { AppAgentEvent, AgentProfileInfo, SessionInfo, SessionMessage, Task
 import { RefreshCw, Terminal, X } from "lucide-react";
 import { apiClient, subscribeEvents } from "../../lib/api.ts";
 import { RequireAuth } from "../../lib/auth.tsx";
+import { newId } from "../../lib/id.ts";
 import { AppShell } from "../../components/layout/app-shell.tsx";
 import { SessionList } from "../../components/SessionList.tsx";
 import { ChatPanel } from "../../components/ChatPanel.tsx";
@@ -169,7 +170,7 @@ function DebugConsole() {
     if (!activeId || running) return;
     setMessages((current) => [
       ...current,
-      { id: crypto.randomUUID(), role: "user", content: text, timestamp: new Date().toISOString() },
+      { id: newId(), role: "user", content: text, timestamp: new Date().toISOString() },
     ]);
     try {
       // Terminal state & list refresh are event-driven; no extra refresh here.

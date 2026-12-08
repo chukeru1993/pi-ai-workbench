@@ -14,6 +14,7 @@ D:\pi-ai-workbench\
   start-all.bat
   stop-all.bat
   README-Windows.md
+  UPGRADE.txt
 ```
 
 ## 2. 配置 `.env`
@@ -64,7 +65,7 @@ http://服务器IP:3000
 - `sessions\`：会话 JSONL
 - `uploads\`：上传附件
 - `workspaces\`：Agent 工作目录
-- `logs\workbench-YYYY-MM-DD.log`：后端文件日志（JSON 行格式，包含请求与错误）
+- `logs\workbench-YYYY-MM-DD.log`：后端文件日志（单行文本，服务器本地时间 + 时区偏移，包含请求与错误）
 
 备份时请停止服务，或使用 `sqlite3 .backup`，不要只拷贝运行中的 `.db`。详见仓库 `docs\数据存储清单.md`。
 
@@ -140,8 +141,20 @@ stop-all.bat
 
 ## 9. 升级
 
-1. 停止服务；
+每个升级包根目录都带 `UPGRADE.txt`，里面给出了本次升级的**替换范围**、**依赖指纹**和可复制的 `robocopy` 命令。核心规则：
+
+| 范围 | 处理方式 |
+| --- | --- |
+| `bin\`、`app\apps\server\dist\`、`app\apps\web\`（不含 node_modules）、`app\node_modules\@workbench\`、`app\resources\`、启动脚本、`VERSION`、`README-Windows.md`、`UPGRADE.txt` | 每次必须替换 |
+| `app\node_modules\`、`app\apps\web\node_modules\` | 对比新旧 `UPGRADE.txt` 的依赖指纹：相同就跳过，不同才替换 |
+| `node\` | Node 运行时版本相同就跳过（比较 `UPGRADE.txt` 里的 Node 运行时） |
+| `app\data\`、`app\.env` | **绝对不要动** |
+
+升级步骤：
+
+1. 停止服务（`stop-all.bat`）；
 2. 备份 `app\data\`；
-3. 用新包覆盖 `node\`、`bin\`、`app\` 和启动脚本（保留 `app\data\` 和 `app\.env`）；
-4. 启动服务，后端会自动补齐数据库结构；
-5. 版本号见新包根目录 `VERSION`，界面左上角和 `/api/health` 也会显示。
+3. 把新包解压到另一个目录，按 `UPGRADE.txt` 第四节的命令覆盖旧安装目录（在旧安装目录打开 cmd 执行）；
+4. 启动服务。版本号见新包 `VERSION`，界面左上角和 `/api/health` 也会显示。
+
+注意：`app\resources\` 采用覆盖方式，不会删除服务器上额外添加的 skill（如 `sql-generator`）。

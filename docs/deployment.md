@@ -34,7 +34,7 @@
 
 1. 在 GitHub Actions 中手动运行 `Package Windows x64`（或推送 `v*` tag）。
 2. workflow 在 `windows-latest` 上安装依赖、构建、组装包，并真实启动后端/前端做冒烟（健康检查、管理员登录、创建会话、Web 代理）。
-3. 运行成功后下载 artifact `pi-ai-workbench-win-x64`，产物为 `pi-ai-workbench-win-x64.zip`。
+3. 运行成功后下载 artifact `pi-ai-workbench-win-x64`，产物为 `pi-ai-workbench-win-x64-<version>.zip`。
 
 包内包含：
 
@@ -42,7 +42,7 @@
 - `bin/`：Pi 工具依赖的外部二进制（`rg.exe`、`fd.exe`）
 - `app/`：Fastify 后端、Next standalone、生产依赖、`resources/`、空 `data/`、`.env.example`
 - `start-all.bat` / `start-server.bat` / `start-web.bat` / `stop-all.bat`
-- `README-Windows.md`
+- `README-Windows.md`、`UPGRADE.txt`（本次升级的替换范围与依赖指纹）
 
 目标机不需要安装 Node、npm 或 Docker。`resources/skills/sql-generator/` 默认不进 Git，也不会进包，需要在服务器上单独拷贝。详细步骤见包内 `README-Windows.md`。
 
@@ -74,7 +74,13 @@ Pi 的 `grep` / `find` 工具底层分别调用 `rg`（ripgrep）和 `fd`，这�
 <WORKBENCH_DATA_ROOT>/logs/workbench-YYYY-MM-DD.log
 ```
 
-JSON 行格式，包含请求、启动与错误；不记录请求体。日志级别用 `WORKBENCH_LOG_LEVEL`（默认 `info`）。长期运行需自行清理旧日志。
+单行文本，服务器本地时间并带时区偏移，例如：
+
+```text
+2026-12-08 11:08:33.246 +08:00 INFO  request method=GET url=/api/health status=200 ms=3 ip=127.0.0.1
+```
+
+包含请求、启动与错误；不记录请求体。Fastify/Pino 的默认输出也走同一套格式化，不会再出现整行 JSON。时间取服务器系统时区；如果偏移是 `+00:00`，说明 Windows 的系统时区设成了 UTC，需要改为本地时区。日志级别用 `WORKBENCH_LOG_LEVEL`（默认 `info`）。长期运行需自行清理旧日志。
 
 ## 局域网访问
 
