@@ -7,6 +7,7 @@ import { Repository, NotFoundError, type WorkbenchDatabase } from "@workbench/da
 import { reloadDotEnv, type AgentRuntime, type EnvCredentialStore, type ProfileRuntimeConfig } from "@workbench/agent-runtime";
 import type { AgentProfileInfo } from "@workbench/shared";
 import { stage1Tools } from "@workbench/extensions";
+import { toolCatalog } from "../tool-catalog.ts";
 import type { ServerConfig } from "../config.ts";
 import { EventBus } from "../event-bus.ts";
 import type { ExtensionManager } from "../extension-manager.ts";
@@ -116,8 +117,13 @@ export function registerRoutes({ server, config, database, runtime, eventBus, ex
     ok: true,
     version: APP_VERSION,
     workspaceMode: config.devAuth ? "dev-single-user" : "production",
-    tools: stage1Tools.map((tool) => tool.name),
+    tools: toolCatalog().map((tool) => tool.name),
   }));
+
+  // Single source for the capability editor's tool checklist. Serving it (instead of
+  // a static list in the web app) is what guarantees a tool cannot be callable
+  // without being maintainable on the card, or listed without being registrable.
+  server.get("/api/tools/catalog", async () => toolCatalog());
 
   // B3: credential rotation without a process restart. Never returns secrets.
   server.get("/api/credentials", async () => ({
@@ -475,7 +481,9 @@ export function registerRoutes({ server, config, database, runtime, eventBus, ex
       extensions: extensions.list(repo, wid),
       skills: discoverSkills(config.skillsRoot),
       model: config.model ?? null,
-      tools: stage1Tools.map((tool) => ({ name: tool.name, description: tool.description, enabled: true, source: "extension" as const })),
+      // The single catalog the UI renders and the publish gate validates against.
+      // Every entry here is registrable; anything omitted is not callable.
+      tools: toolCatalog(),
     };
   });
 }

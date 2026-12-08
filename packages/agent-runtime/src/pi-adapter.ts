@@ -92,15 +92,28 @@ export class PiAdapter implements AgentRuntime {
   }
 
   /**
-   * Pi's `tools` is an allowlist: when provided, only matching tools are enabled.
-   * Custom tools must be added explicitly or the model sees them but calls fail
-   * with "Tool <name> not found". Verified against the real SDK in integration tests.
-   * A profile's tools override the default when non-empty.
+   * Resolves the session's toolset. A Profile's allowlist is **authoritative**:
+   *
+   * - `tools: [...]` given → exactly those tools. Custom tools missing from the
+   *   list are not registered at all, so the capability card's checklist and the
+   *   Agent's real toolset cannot diverge (an injected-but-unlisted custom tool
+   *   would be visible to the model and fail at call time).
+   * - `tools` empty → every tool the runtime can offer (built-ins plus all custom
+   *   tools), which keeps a Profile created through the API usable.
+   *
+   * Verified against the real SDK in integration tests: Pi's `tools` is an
+   * allowlist, and custom tools must be listed there to be callable.
    */
-  private toolAllowlist(profile: ProfileRuntimeConfig, customTools: ToolDefinition[]): string[] {
-    const base = profile.tools?.length ? profile.tools : (this.options.tools ?? ["read", "grep", "find", "ls"]);
-    const customNames = customTools.map((tool) => tool.name);
-    return [...new Set([...base, ...customNames])];
+  private resolveTools(
+    profile: ProfileRuntimeConfig,
+    available: ToolDefinition[],
+  ): { allowed: string[]; customTools: ToolDefinition[] } {
+    const configured = profile.tools ?? [];
+    const allowed = configured.length
+      ? configured
+      : [...new Set([...(this.options.tools ?? ["read", "grep", "find", "ls"]), ...available.map((tool) => tool.name)])];
+    const set = new Set(allowed);
+    return { allowed, customTools: available.filter((tool) => set.has(tool.name)) };
   }
 
   /** Build a session with a resolved profile, used by both create and resume. */
@@ -115,7 +128,8 @@ export class PiAdapter implements AgentRuntime {
     // indiscriminately (task book §5.5). Empty profile.skills => no skills.
     // Extensions: only paths resolved as enabled for this workspace (A1).
     const extensionPaths = this.options.extensionPathsFor?.(workspaceId) ?? [];
-    const customTools = this.options.customToolsForWorkspace?.(workspaceId) ?? this.options.customTools ?? [];
+    const availableTools = this.options.customToolsForWorkspace?.(workspaceId) ?? this.options.customTools ?? [];
+    const { allowed, customTools } = this.resolveTools(profile, availableTools);
     const wantsSkills = Boolean(this.options.skillsRoot && profile.skills?.length);
     const wantsExtensions = extensionPaths.length > 0;
     const wantsSystemPrompt = Boolean(profile.systemPrompt?.trim());
@@ -148,7 +162,7 @@ export class PiAdapter implements AgentRuntime {
       sessionManager,
       modelRuntime: runtime,
       model: this.modelOption(runtime, profile),
-      tools: this.toolAllowlist(profile, customTools),
+      tools: allowed,
       customTools,
       ...(resourceLoader ? { resourceLoader } : {}),
     });

@@ -9,6 +9,7 @@ export const TOOL_LABELS: Record<string, string> = {
   echo_note: "记录笔记",
   search_playbooks: "检索知识库",
   get_playbook: "读取方案",
+  get_knowledge_image: "查看知识库图片",
 };
 
 export function toolLabel(name: string): string {

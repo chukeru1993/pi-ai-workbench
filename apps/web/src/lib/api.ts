@@ -4,7 +4,7 @@ import type {
   AgentProfileInfo, AppAgentEvent, AuthMeInfo, CapabilityDetail, ExtensionDescriptor, SessionInfo,
   SkillDescriptor, TaskInfo, UploadInfo, UserInfo, WorkspaceInfo, SessionMessage, PlaybookInfo,
   KnowledgeEvidence, KnowledgeFeedbackResult, KnowledgeSearchHit, KnowledgeSimilarMatch,
-  KnowledgeStats, TaxonomyInfo,
+  KnowledgeStats, TaxonomyInfo, ToolCatalogEntry,
 } from "@workbench/shared";
 
 /** Active workspace: dev default until /auth/me resolves the principal's workspace. */
@@ -104,6 +104,19 @@ export const apiClient = {
     playbooks: (status?: string) => api<PlaybookInfo[]>(`/admin/playbooks${status ? `?status=${status}` : ""}`),
     updatePlaybook: (id: string, input: PlaybookInput) =>
       api<PlaybookInfo>(`/admin/playbooks/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
+    /** Correct classification metadata (any status) and/or mark it human-verified. */
+    updatePlaybookMetadata: (
+      id: string,
+      input: {
+        product?: string;
+        category?: string;
+        tags?: string[];
+        errorCodes?: string[];
+        type?: string;
+        confidence?: string;
+        metadataVerified?: boolean;
+      },
+    ) => api<PlaybookInfo>(`/admin/playbooks/${id}/metadata`, { method: "PATCH", body: JSON.stringify(input) }),
     reviewPlaybook: (id: string, action: "approve" | "reject" | "offline", note?: string) =>
       api<PlaybookInfo>(`/admin/playbooks/${id}/review`, { method: "POST", body: JSON.stringify({ action, note }) }),
     similarPlaybooks: (id: string) =>
@@ -147,6 +160,24 @@ export const apiClient = {
       if (category) params.set("category", category);
       return api<KnowledgeSearchHit[]>(`/playbooks/search?${params.toString()}`);
     },
+    /** Paged search for the knowledge UI (returns the total for pagination). */
+    searchPage: (input: {
+      q?: string;
+      product?: string;
+      category?: string;
+      type?: string;
+      limit?: number;
+      offset?: number;
+    }) => {
+      const params = new URLSearchParams();
+      if (input.q) params.set("q", input.q);
+      if (input.product) params.set("product", input.product);
+      if (input.category) params.set("category", input.category);
+      if (input.type) params.set("type", input.type);
+      if (input.limit !== undefined) params.set("limit", String(input.limit));
+      if (input.offset !== undefined) params.set("offset", String(input.offset));
+      return api<{ hits: KnowledgeSearchHit[]; total: number }>(`/playbooks/search-page?${params.toString()}`);
+    },
     get: (id: string) => api<PlaybookInfo>(`/playbooks/${id}`),
     update: (id: string, input: PlaybookInput) =>
       api<PlaybookInfo>(`/playbooks/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
@@ -161,6 +192,8 @@ export const apiClient = {
   capability: (id: string) => api<CapabilityDetail>(`/capabilities/${id}`),
   session: (sessionId: string) => api<SessionInfo>(`/workspaces/${WORKSPACE_ID}/sessions/${sessionId}`),
   health: () => api<{ ok: boolean; tools: string[] }>("/health"),
+  /** Catalog of tools the runtime can register; the allowlist editor renders this. */
+  toolCatalog: () => api<ToolCatalogEntry[]>("/tools/catalog"),
   credentials: () => api<{ providers: string[] }>("/credentials"),
   refreshCredentials: () =>
     api<{ reloaded: string[] }>("/credentials/refresh", { method: "POST", body: "{}" }),
@@ -229,6 +262,9 @@ export const apiClient = {
     }),
   uploads: (sessionId: string) => api<UploadInfo[]>(`/workspaces/${WORKSPACE_ID}/sessions/${sessionId}/uploads`),
   uploadContentUrl: (id: string) => `/api/uploads/${id}/content`,
+  /** Image attached to an imported knowledge entry. */
+  knowledgeImageUrl: (playbookId: string, file: string) =>
+    `/api/knowledge/${playbookId}/images/${encodeURIComponent(file)}`,
   interrupt: (sessionId: string) =>
     api<{ interrupted: boolean }>(`/workspaces/${WORKSPACE_ID}/sessions/${sessionId}/interrupt`, { method: "POST", body: "{}" }),
   steer: (sessionId: string, text: string) =>

@@ -31,7 +31,16 @@ export function runMigrations(file?: string): string[] {
       const exists = instance.sqlite.prepare("SELECT 1 FROM __migrations WHERE version = ?").get(version);
       if (exists) continue;
       const sql = readFileSync(resolve(dir, filename), "utf-8");
-      instance.sqlite.exec(sql);
+      try {
+        instance.sqlite.exec(sql);
+      } catch (error) {
+        // bootstrapSchema() applies the same incremental columns on every server
+        // start, so a database that has been bootstrapped already satisfies these
+        // migrations. SQLite has no "ADD COLUMN IF NOT EXISTS"; treat the duplicate
+        // as already-applied and record the version instead of failing the run.
+        if (!String(error).includes("duplicate column name")) throw error;
+        console.warn(`[database] ${version}: columns already present (bootstrapped database), marked applied`);
+      }
       instance.sqlite.prepare("INSERT INTO __migrations (version, applied_at) VALUES (?, ?)").run(version, new Date().toISOString());
       applied.push(version);
     }

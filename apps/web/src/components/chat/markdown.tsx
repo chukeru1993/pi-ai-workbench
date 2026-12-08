@@ -58,7 +58,16 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   );
 }
 
-export function Markdown({ content, className }: { content: string; className?: string }) {
+export function Markdown({
+  content,
+  className,
+  resolveImageSrc,
+}: {
+  content: string;
+  className?: string;
+  /** Rewrites relative image paths (e.g. `img/01-1.png`) to a servable URL. */
+  resolveImageSrc?: (src: string) => string | undefined;
+}) {
   return (
     <div className={cn("md-body min-w-0 max-w-full", className)}>
       <ReactMarkdown
@@ -70,6 +79,20 @@ export function Markdown({ content, className }: { content: string; className?: 
               {children}
             </a>
           ),
+          img: ({ src, alt }) => {
+            const resolved = typeof src === "string" ? (resolveImageSrc?.(src) ?? src) : undefined;
+            if (!resolved) return null;
+            return (
+              <a href={resolved} target="_blank" rel="noreferrer" className="block">
+                <img
+                  src={resolved}
+                  alt={alt ?? ""}
+                  loading="lazy"
+                  className="my-2 max-h-96 w-auto max-w-full rounded-md border border-border"
+                />
+              </a>
+            );
+          },
         }}
       >
         {content}

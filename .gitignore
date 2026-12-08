@@ -11,6 +11,7 @@ data/
 *.db-wal
 coverage/
 .DS_Store
+dd_demo/
 
 # HIS source exports (confidential; archive separately)
 0005*_export/
@@ -18,6 +19,9 @@ coverage/
 
 # Local-only skill (internal SQL structures/value domains)
 resources/skills/sql-generator/
+
+# Converted knowledge corpus (internal docs + images; lives in data/ after import)
+knowledge-import/
 
 # Release / offline packages
 release/

@@ -30,6 +30,7 @@ import type {
   CapabilityInfo,
   KnowledgeEvidence,
   KnowledgeFeedbackResult,
+  KnowledgeImage,
   KnowledgeSearchHit,
   KnowledgeStats,
   PlaybookInfo,
@@ -48,6 +49,22 @@ import type {
 } from "@workbench/shared";
 
 const now = () => new Date().toISOString();
+
+/**
+ * Knowledge ranking knobs. Session-distilled entries went through review, so
+ * DingTalk imports are demoted (both in the SQL window and the final JS sort);
+ * entries whose metadata a human confirmed get a small boost back.
+ */
+const IMPORT_RANK_PENALTY = 0.6;
+const IMPORT_SCORE_FACTOR = 0.85;
+const VERIFIED_SCORE_BOOST = 1.1;
+
+/**
+ * Upper bound on rows pulled from SQL before paging. Ranking happens in JS
+ * (toSearchHits), so the window has to be wide enough that the real top-N is
+ * inside it; 500 covers the few-hundred-entry library this tool targets.
+ */
+const CANDIDATE_LIMIT = 500;
 
 export class NotFoundError extends Error {
   constructor(message: string) {
@@ -489,6 +506,18 @@ export class Repository {
     status?: PlaybookInfo["status"];
     createdBy?: string | null;
     sourceSessionId?: string | null;
+    /** Knowledge import fields (docs/钉钉知识库导入改造方案.md §10). */
+    type?: PlaybookInfo["type"];
+    origin?: PlaybookInfo["origin"];
+    bodyMd?: string | null;
+    images?: KnowledgeImage[];
+    sourceUrl?: string | null;
+    sourceTitle?: string | null;
+    confidence?: PlaybookInfo["confidence"];
+    metadataVerified?: boolean;
+    parentId?: string | null;
+    sectionPath?: string | null;
+    prerequisite?: string | null;
   }): PlaybookInfo {
     const timestamp = now();
     this.w.db
@@ -520,6 +549,17 @@ export class Repository {
         status: input.status ?? "draft",
         createdBy: input.createdBy ?? null,
         sourceSessionId: input.sourceSessionId ?? null,
+        type: input.type ?? "troubleshooting",
+        origin: input.origin ?? "session",
+        bodyMd: input.bodyMd ?? null,
+        imagesJson: input.images?.length ? JSON.stringify(input.images) : null,
+        sourceUrl: input.sourceUrl ?? null,
+        sourceTitle: input.sourceTitle ?? null,
+        confidence: input.confidence ?? null,
+        metadataVerified: input.metadataVerified ? 1 : 0,
+        parentId: input.parentId ?? null,
+        sectionPath: input.sectionPath ?? null,
+        prerequisite: input.prerequisite ?? null,
         reviewNote: null,
         reviewedBy: null,
         createdAt: timestamp,
@@ -536,6 +576,73 @@ export class Repository {
       .where(and(eq(playbooks.workspaceId, workspaceId), eq(playbooks.id, id)))
       .get();
     return row ? toPlaybookInfo(row) : null;
+  }
+
+  /**
+   * Idempotent write for imported documents: re-importing the same source replaces
+   * the content but preserves reviewer state and usage counters. The caller owns
+   * the image files; this only records the inventory.
+   */
+  upsertImportedPlaybook(input: {
+    id: string;
+    workspaceId: string;
+    title: string;
+    type: PlaybookInfo["type"];
+    symptom?: string | null;
+    scope?: string | null;
+    rootCause?: string | null;
+    steps?: string[];
+    solution?: string | null;
+    commands?: string | null;
+    notes?: string | null;
+    product?: string | null;
+    category?: string | null;
+    tags?: string[];
+    errorCodes?: string[];
+    bodyMd?: string | null;
+    images?: KnowledgeImage[];
+    sourceUrl?: string | null;
+    sourceTitle?: string | null;
+    confidence?: PlaybookInfo["confidence"];
+    sectionPath?: string | null;
+    prerequisite?: string | null;
+    createdBy?: string | null;
+  }): { created: boolean } {
+    const existing = this.getPlaybook(input.workspaceId, input.id);
+    if (!existing) {
+      this.createPlaybook({ ...input, origin: "dingtalk", status: "published" });
+      return { created: true };
+    }
+    this.w.db
+      .update(playbooks)
+      .set({
+        title: input.title,
+        type: input.type,
+        symptom: input.symptom ?? null,
+        scope: input.scope ?? null,
+        rootCause: input.rootCause ?? null,
+        stepsJson: JSON.stringify(input.steps ?? []),
+        solution: input.solution ?? null,
+        commands: input.commands ?? null,
+        notes: input.notes ?? null,
+        product: input.product ?? null,
+        category: input.category ?? null,
+        tagsJson: JSON.stringify(input.tags ?? []),
+        errorCodesJson: JSON.stringify(input.errorCodes ?? []),
+        bodyMd: input.bodyMd ?? null,
+        imagesJson: input.images?.length ? JSON.stringify(input.images) : null,
+        sourceUrl: input.sourceUrl ?? null,
+        sourceTitle: input.sourceTitle ?? null,
+        confidence: input.confidence ?? null,
+        sectionPath: input.sectionPath ?? null,
+        prerequisite: input.prerequisite ?? null,
+        origin: "dingtalk",
+        // Reviewer state and counters survive a re-import on purpose.
+        updatedAt: now(),
+      })
+      .where(and(eq(playbooks.workspaceId, input.workspaceId), eq(playbooks.id, input.id)))
+      .run();
+    return { created: false };
   }
 
   listPlaybooks(filter: { workspaceId?: string; status?: PlaybookInfo["status"]; createdBy?: string }): PlaybookInfo[] {
@@ -599,13 +706,30 @@ export class Repository {
    * strongest rank on exact error codes and titles. Tokens shorter than three
    * characters (common Chinese words) fall back to LIKE because trigram needs
    * at least three characters.
+   *
+   * Thin wrapper over searchKnowledgePaged() for callers that only need hits.
    */
   searchKnowledge(
     workspaceId: string,
     query: string,
-    options: { limit?: number; product?: string | null; category?: string | null } = {},
+    options: { limit?: number; offset?: number; product?: string | null; category?: string | null; type?: string | null } = {},
   ): KnowledgeSearchHit[] {
-    const limit = Math.min(Math.max(options.limit ?? 5, 1), 20);
+    return this.searchKnowledgePaged(workspaceId, query, options).hits;
+  }
+
+  /**
+   * Paged variant used by the knowledge UI. Results are ranked over a bounded
+   * candidate set (`CANDIDATE_LIMIT`) and then sliced, so `total` is exact for
+   * libraries up to that size and a lower bound beyond it — acceptable for the
+   * hundreds-of-entries target of this tool.
+   */
+  searchKnowledgePaged(
+    workspaceId: string,
+    query: string,
+    options: { limit?: number; offset?: number; product?: string | null; category?: string | null; type?: string | null } = {},
+  ): { hits: KnowledgeSearchHit[]; total: number } {
+    const limit = Math.min(Math.max(options.limit ?? 5, 1), 50);
+    const offset = Math.max(options.offset ?? 0, 0);
     const normalized = normalizeSearchText(query);
     const baseTokens = normalized.split(/[\s,，、;；:：|]+/).filter(Boolean).slice(0, 8);
     const filters = ["p.workspace_id = ?", "p.status = 'published'"];
@@ -618,15 +742,21 @@ export class Repository {
       filters.push("p.category = ?");
       filterParams.push(options.category);
     }
+    if (options.type) {
+      filters.push("p.type = ?");
+      filterParams.push(options.type);
+    }
     const select = `p.id, p.title, p.product, p.category, p.symptom, p.updated_at, p.version,
       p.error_codes_json, p.root_cause, p.steps_json, p.solution, p.tags_json,
-      p.usage_count, p.helpful_count, p.not_helpful_count`;
+      p.usage_count, p.helpful_count, p.not_helpful_count,
+      p.type, p.origin, p.metadata_verified, p.source_title`;
+    const slice = (hits: KnowledgeSearchHit[]) => ({ hits: hits.slice(offset, offset + limit), total: hits.length });
 
     if (!baseTokens.length) {
       const rows = this.w.sqlite
         .prepare(`SELECT ${select} FROM playbooks p WHERE ${filters.join(" AND ")} ORDER BY p.updated_at DESC LIMIT ?`)
-        .all(...filterParams, limit) as KnowledgeSearchRow[];
-      return toSearchHits(rows, []);
+        .all(...filterParams, CANDIDATE_LIMIT) as KnowledgeSearchRow[];
+      return slice(toSearchHits(rows, []));
     }
 
     // Alias expansion: if the query mentions a product/category alias, add the
@@ -642,16 +772,21 @@ export class Repository {
     const ftsTokens = tokens.filter((token) => token.length >= 3);
     if (ftsTokens.length) {
       const match = ftsTokens.map((token) => `"${token.replace(/"/g, '""')}"`).join(" OR ");
+      // 10 weights over title..body. `body` takes the lowest weight so a caption or
+      // a table name buried in the original text can still surface an entry, while
+      // metadata hits keep outranking it (see §6.2 of the import plan).
+      // Imports are demoted in SQL so the LIMIT window is not filled by them, and
+      // again in toSearchHits() where the final ordering happens.
       const sql = `SELECT ${select},
-          bm25(playbooks_fts, 5.0, 4.0, 3.0, 3.0, 5.0, 2.0, 2.0, 2.0, 1.0) AS rank,
+          bm25(playbooks_fts, 5.0, 4.0, 3.0, 3.0, 5.0, 2.0, 2.0, 2.0, 1.0, 1.0) AS rank,
           snippet(playbooks_fts, -1, '【', '】', '…', 12) AS snippet
         FROM playbooks_fts
         JOIN playbooks p ON p.id = playbooks_fts.playbook_id
         WHERE playbooks_fts MATCH ? AND ${filters.join(" AND ")}
-        ORDER BY rank ASC
+        ORDER BY rank + (CASE WHEN p.origin = 'dingtalk' THEN ${IMPORT_RANK_PENALTY} ELSE 0 END) ASC
         LIMIT ?`;
       try {
-        for (const row of this.w.sqlite.prepare(sql).all(match, ...filterParams, limit) as KnowledgeSearchRow[]) {
+        for (const row of this.w.sqlite.prepare(sql).all(match, ...filterParams, CANDIDATE_LIMIT) as KnowledgeSearchRow[]) {
           rows.set(row.id, row);
         }
       } catch {
@@ -659,22 +794,24 @@ export class Repository {
       }
     }
 
-    if (rows.size < limit) {
+    if (rows.size < CANDIDATE_LIMIT) {
       const shortTokens = tokens.filter((token) => token.length < 3);
       const fallbackTokens = rows.size === 0 ? tokens : shortTokens;
       if (fallbackTokens.length) {
         const clauses = fallbackTokens.map(
           () => `(p.title LIKE ? OR p.symptom LIKE ? OR p.product LIKE ? OR p.category LIKE ?
             OR p.error_codes_json LIKE ? OR p.tags_json LIKE ? OR p.root_cause LIKE ?
-            OR p.steps_json LIKE ? OR p.solution LIKE ?)`,
+            OR p.steps_json LIKE ? OR p.solution LIKE ? OR p.body_md LIKE ?)`,
         );
-        const likes = fallbackTokens.flatMap((token) => Array(9).fill(`%${token}%`));
+        // Keep in sync with the LIKE clause count above (10 columns per token).
+        const likes = fallbackTokens.flatMap((token) => Array(10).fill(`%${token}%`));
         const sql = `SELECT ${select} FROM playbooks p
           WHERE ${filters.join(" AND ")} AND (${clauses.join(" OR ")})
-          ORDER BY p.updated_at DESC
+          ORDER BY (CASE WHEN p.origin = 'dingtalk' THEN 1 ELSE 0 END),
+                   p.metadata_verified DESC, p.updated_at DESC
           LIMIT ?`;
         try {
-          for (const row of this.w.sqlite.prepare(sql).all(...filterParams, ...likes, limit) as KnowledgeSearchRow[]) {
+          for (const row of this.w.sqlite.prepare(sql).all(...filterParams, ...likes, CANDIDATE_LIMIT) as KnowledgeSearchRow[]) {
             if (!rows.has(row.id)) rows.set(row.id, row);
           }
         } catch {
@@ -683,11 +820,46 @@ export class Repository {
       }
     }
 
-    return toSearchHits([...rows.values()].slice(0, limit), tokens);
+    return slice(toSearchHits([...rows.values()], tokens));
   }
 
-  /** Full records in ranked order; used by the reviewer's similar history. */
-  searchPlaybooks(workspaceId: string, query: string, limit = 10): PlaybookInfo[] {
+  /**
+   * Edit only the classification metadata of an entry (any status). Used by the
+   * reviewer to correct AI-generated metadata after import and to mark it as
+   * human-verified, which lifts it in search ranking.
+   */
+  updatePlaybookMetadata(
+    workspaceId: string,
+    id: string,
+    input: {
+      product?: string | null;
+      category?: string | null;
+      tags?: string[];
+      errorCodes?: string[];
+      type?: string | null;
+      confidence?: string | null;
+      metadataVerified?: boolean;
+    },
+  ): PlaybookInfo {
+    const current = this.getPlaybook(workspaceId, id);
+    if (!current) throw new NotFoundError(`Playbook ${id} not found`);
+    const patch: Record<string, unknown> = { updatedAt: now() };
+    if (input.product !== undefined) patch.product = input.product;
+    if (input.category !== undefined) patch.category = input.category;
+    if (input.tags !== undefined) patch.tagsJson = JSON.stringify(input.tags);
+    if (input.errorCodes !== undefined) patch.errorCodesJson = JSON.stringify(input.errorCodes);
+    if (input.type !== undefined) patch.type = input.type;
+    if (input.confidence !== undefined) patch.confidence = input.confidence;
+    if (input.metadataVerified !== undefined) patch.metadataVerified = input.metadataVerified ? 1 : 0;
+    this.w.db
+      .update(playbooks)
+      .set(patch)
+      .where(and(eq(playbooks.workspaceId, workspaceId), eq(playbooks.id, id)))
+      .run();
+    return this.getPlaybook(workspaceId, id)!;
+  }
+
+  /** Full records in ranked order; used by the reviewer's similar history. */  searchPlaybooks(workspaceId: string, query: string, limit = 10): PlaybookInfo[] {
     return this.searchKnowledge(workspaceId, query, { limit })
       .map((hit) => this.getPlaybook(workspaceId, hit.id))
       .filter((playbook): playbook is PlaybookInfo => Boolean(playbook));
@@ -1122,6 +1294,17 @@ function toPlaybookInfo(row: PlaybookRow): PlaybookInfo {
     notes: row.notes,
     product: row.product,
     category: row.category,
+    type: (row.type ?? "troubleshooting") as PlaybookInfo["type"],
+    origin: (row.origin ?? "session") as PlaybookInfo["origin"],
+    bodyMd: row.bodyMd ?? null,
+    images: safeParseImages(row.imagesJson),
+    sourceUrl: row.sourceUrl ?? null,
+    sourceTitle: row.sourceTitle ?? null,
+    confidence: (row.confidence ?? null) as PlaybookInfo["confidence"],
+    metadataVerified: Boolean(row.metadataVerified),
+    parentId: row.parentId ?? null,
+    sectionPath: row.sectionPath ?? null,
+    prerequisite: row.prerequisite ?? null,
     tags: safeParseArray(row.tagsJson),
     errorCodes: safeParseArray(row.errorCodesJson),
     version: row.version,
@@ -1147,6 +1330,24 @@ function safeParseArray(value: string): string[] {
   try {
     const parsed: unknown = JSON.parse(value);
     return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Imported image inventory: [{ file, caption }]. Malformed rows degrade to []. */
+function safeParseImages(value: string | null): KnowledgeImage[] {
+  if (!value) return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+      .map((item) => ({
+        file: typeof item.file === "string" ? item.file : "",
+        caption: typeof item.caption === "string" ? item.caption : null,
+      }))
+      .filter((item) => item.file.length > 0);
   } catch {
     return [];
   }
@@ -1189,6 +1390,10 @@ interface KnowledgeSearchRow {
   usage_count: number;
   helpful_count: number;
   not_helpful_count: number;
+  type: string | null;
+  origin: string | null;
+  metadata_verified: number | null;
+  source_title: string | null;
   rank?: number;
   snippet?: string;
 }
@@ -1224,7 +1429,16 @@ function toSearchHits(rows: KnowledgeSearchRow[], tokens: string[]): KnowledgeSe
     const base = row.rank !== undefined
       ? Math.max(0, -row.rank)
       : Math.min(0.9, 0.3 + matchedFields.length * 0.1);
-    return { row, matchedFields, adjusted: base * feedbackBoost };
+    // Imports rank below reviewed session entries; human-confirmed metadata lifts
+    // an entry back up. Matching only inside the body (e.g. a caption or table
+    // name) leaves no labelled field, so say so instead of showing an empty list.
+    const originFactor = row.origin === "dingtalk" ? IMPORT_SCORE_FACTOR : 1;
+    const verifiedFactor = row.metadata_verified ? VERIFIED_SCORE_BOOST : 1;
+    return {
+      row,
+      matchedFields: matchedFields.length ? matchedFields : row.rank !== undefined ? ["正文"] : [],
+      adjusted: base * feedbackBoost * originFactor * verifiedFactor,
+    };
   });
   const maxAdjusted = Math.max(...scored.map((item) => item.adjusted), 1e-9);
   return scored
@@ -1240,6 +1454,10 @@ function toSearchHits(rows: KnowledgeSearchRow[], tokens: string[]): KnowledgeSe
       matchedFields,
       updatedAt: row.updated_at,
       version: row.version,
+      type: (row.type ?? "troubleshooting") as KnowledgeSearchHit["type"],
+      origin: (row.origin ?? "session") as KnowledgeSearchHit["origin"],
+      metadataVerified: Boolean(row.metadata_verified),
+      sourceTitle: row.source_title ?? null,
     }));
 }
 

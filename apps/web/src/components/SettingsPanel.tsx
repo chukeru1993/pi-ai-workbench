@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import type { AgentProfileInfo, ExtensionDescriptor } from "@workbench/shared";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { AgentProfileInfo, ExtensionDescriptor, ToolCatalogEntry } from "@workbench/shared";
 import { RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "../lib/api.ts";
@@ -40,6 +40,9 @@ export function SettingsPanel({ settings, onChanged }: Props) {
   const [credentialKey, setCredentialKey] = useState("");
   const [credentialBusy, setCredentialBusy] = useState(false);
   const { confirm, dialog } = useConfirm();
+
+  // Same catalog the capability editor renders, served by the backend.
+  const toolCatalog = useMemo(() => (settings?.tools ?? []) as ToolCatalogEntry[], [settings]);
 
   useEffect(() => {
     if (!settings) return;
@@ -283,7 +286,7 @@ export function SettingsPanel({ settings, onChanged }: Props) {
           <div className="mb-2 text-xs font-medium text-muted-foreground">
             Tools（与能力编辑共用同一目录；自定义工具始终启用）
           </div>
-          <ToolPicker value={tools} onChange={setTools} />
+          <ToolPicker tools={toolCatalog} value={tools} onChange={setTools} />
         </div>
 
         <div className="mt-4">

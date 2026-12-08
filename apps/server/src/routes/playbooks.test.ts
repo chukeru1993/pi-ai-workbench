@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../app.ts";
@@ -58,6 +58,7 @@ describe("Playbooks (M4)", () => {
       sessionRoot: join(dir, "sessions"),
       workspaceRoot: join(dir, "workspaces"),
       uploadRoot: join(dir, "uploads"),
+      knowledgeRoot: join(dir, "knowledge"),
       authPath: join(dir, "secure/auth.json"),
     };
     instance = await createApp({ config, database: createDatabase({ file: config.dbFile }), runtime: new StubRuntime() });
@@ -432,5 +433,177 @@ describe("Playbooks (M4)", () => {
 
     const read = await instance.app.inject({ method: "GET", url: `/api/playbooks/${foreign.id}`, headers: { cookie: aliceCookie } });
     expect(read.statusCode).toBe(404);
+  });
+
+  it("pages search results and reports the total", async () => {
+    const repo = new Repository(instance.database);
+    for (let index = 0; index < 5; index += 1) {
+      repo.createPlaybook({
+        id: `paged-${index}`,
+        workspaceId: "team",
+        title: `分页样本 ${index}：对象名无效 208`,
+        symptom: "错误码 208",
+        type: "troubleshooting",
+        status: "published",
+      });
+    }
+
+    const first = await instance.app.inject({
+      method: "GET",
+      url: "/api/playbooks/search-page?q=208&limit=2&offset=0",
+      headers: { cookie: aliceCookie },
+    });
+    expect(first.statusCode).toBe(200);
+    const page1 = first.json() as { hits: KnowledgeSearchHit[]; total: number };
+    expect(page1.hits).toHaveLength(2);
+    expect(page1.total).toBeGreaterThanOrEqual(5);
+
+    const second = await instance.app.inject({
+      method: "GET",
+      url: "/api/playbooks/search-page?q=208&limit=2&offset=2",
+      headers: { cookie: aliceCookie },
+    });
+    const page2 = second.json() as { hits: KnowledgeSearchHit[]; total: number };
+    expect(page2.hits).toHaveLength(2);
+    expect(page2.hits.map((hit) => hit.id)).not.toContain(page1.hits[0].id);
+  });
+
+  it("filters paged search by content type", async () => {
+    const repo = new Repository(instance.database);
+    repo.createPlaybook({ id: "type-config", workspaceId: "team", title: "配置项 019000100070 说明", type: "config", status: "published" });
+    repo.createPlaybook({ id: "type-sop", workspaceId: "team", title: "维护 019000100070 的操作手册", type: "sop", status: "published" });
+
+    const onlyConfig = await instance.app.inject({
+      method: "GET",
+      url: "/api/playbooks/search-page?q=019000100070&type=config",
+      headers: { cookie: aliceCookie },
+    });
+    const ids = (onlyConfig.json() as { hits: KnowledgeSearchHit[] }).hits.map((hit) => hit.id);
+    expect(ids).toContain("type-config");
+    expect(ids).not.toContain("type-sop");
+  });
+
+  it("lets an admin correct metadata on a published entry, members cannot", async () => {
+    const submitted = await submitDraft();
+    const playbookId = submitted.json<PlaybookInfo>().id;
+    await instance.app.inject({
+      method: "POST",
+      url: `/api/admin/playbooks/${playbookId}/review`,
+      headers: { cookie: adminCookie },
+      payload: { action: "approve", ...CLASSIFICATION },
+    });
+    const before = (await instance.app.inject({
+      method: "GET",
+      url: `/api/playbooks/${playbookId}`,
+      headers: { cookie: adminCookie },
+    }).then((response) => response.json())) as PlaybookInfo;
+
+    const patched = await instance.app.inject({
+      method: "PATCH",
+      url: `/api/admin/playbooks/${playbookId}/metadata`,
+      headers: { cookie: adminCookie },
+      payload: { tags: ["brryxx", "补充标签"], errorCodes: ["208", "50000"], type: "config", metadataVerified: true },
+    });
+    expect(patched.statusCode).toBe(200);
+    const updated = patched.json<PlaybookInfo>();
+    expect(updated.metadataVerified).toBe(true);
+    expect(updated.tags).toContain("补充标签");
+    expect(updated.errorCodes).toContain("50000");
+    expect(updated.type).toBe("config");
+    // A metadata patch must not rewrite the document itself.
+    expect(updated.title).toBe(before.title);
+    expect(updated.steps).toEqual(before.steps);
+
+    const invalidType = await instance.app.inject({
+      method: "PATCH",
+      url: `/api/admin/playbooks/${playbookId}/metadata`,
+      headers: { cookie: adminCookie },
+      payload: { type: "not-a-type" },
+    });
+    expect(invalidType.statusCode).toBe(400);
+
+    const forbidden = await instance.app.inject({
+      method: "PATCH",
+      url: `/api/admin/playbooks/${playbookId}/metadata`,
+      headers: { cookie: aliceCookie },
+      payload: { metadataVerified: true },
+    });
+    expect(forbidden.statusCode).toBe(403);
+  });
+
+  it("refuses to rewrite the body of an imported entry but allows metadata fixes", async () => {
+    const repo = new Repository(instance.database);
+    repo.createPlaybook({
+      id: "imported-entry",
+      workspaceId: "team",
+      title: "导入条目：检查互认打开云影像",
+      type: "config",
+      origin: "dingtalk",
+      bodyMd: "## 操作步骤\n\n![红框标注](img/01-1.png)\n",
+      status: "published",
+    });
+
+    // The content endpoint cannot rewrite body_md, so it must not accept the edit.
+    const contentEdit = await instance.app.inject({
+      method: "PATCH",
+      url: "/api/admin/playbooks/imported-entry",
+      headers: { cookie: adminCookie },
+      payload: { ...DRAFT, product: CLASSIFICATION.product, category: CLASSIFICATION.category },
+    });
+    expect(contentEdit.statusCode).toBe(409);
+
+    // Metadata is still correctable — that is the intended review action for imports.
+    const metadataEdit = await instance.app.inject({
+      method: "PATCH",
+      url: "/api/admin/playbooks/imported-entry/metadata",
+      headers: { cookie: adminCookie },
+      payload: { tags: ["019000100070"], metadataVerified: true },
+    });
+    expect(metadataEdit.statusCode).toBe(200);
+    const updated = metadataEdit.json<PlaybookInfo>();
+    expect(updated.tags).toContain("019000100070");
+    expect(updated.metadataVerified).toBe(true);
+    expect(updated.bodyMd).toContain("img/01-1.png");
+  });
+
+  it("serves only images recorded on the entry and blocks path traversal", async () => {
+    const repo = new Repository(instance.database);
+    repo.createPlaybook({
+      id: "with-image",
+      workspaceId: "team",
+      title: "导入条目：带一张截图",
+      type: "config",
+      origin: "dingtalk",
+      images: [{ file: "01-1.png", caption: "配置界面，红框标注选项" }],
+      bodyMd: "## 操作步骤\n\n![配置界面](img/01-1.png)\n",
+      status: "published",
+    });
+    const entryDir = join(dir, "knowledge", "with-image");
+    mkdirSync(entryDir, { recursive: true });
+    writeFileSync(join(entryDir, "01-1.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]));
+    writeFileSync(join(entryDir, "secret.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 9, 9, 9]));
+
+    const listed = await instance.app.inject({
+      method: "GET",
+      url: "/api/knowledge/with-image/images/01-1.png",
+      headers: { cookie: aliceCookie },
+    });
+    expect(listed.statusCode).toBe(200);
+    expect(listed.headers["content-type"]).toContain("image/png");
+
+    // Present on disk but not declared by the entry: must not be served.
+    const undeclared = await instance.app.inject({
+      method: "GET",
+      url: "/api/knowledge/with-image/images/secret.png",
+      headers: { cookie: aliceCookie },
+    });
+    expect(undeclared.statusCode).toBe(404);
+
+    const traversal = await instance.app.inject({
+      method: "GET",
+      url: `/api/knowledge/with-image/images/${encodeURIComponent("../../with-image/secret.png")}`,
+      headers: { cookie: aliceCookie },
+    });
+    expect(traversal.statusCode).toBe(404);
   });
 });

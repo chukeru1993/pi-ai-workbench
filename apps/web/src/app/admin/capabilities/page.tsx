@@ -57,7 +57,7 @@ const EMPTY_FORM: FormState = {
   sortOrder: 0,
   modelProvider: "",
   modelId: "",
-  tools: ["read", "grep", "find", "ls"],
+  tools: ["read", "grep", "find", "ls", "search_playbooks", "get_playbook", "get_knowledge_image"],
   skills: [],
   systemPrompt: "",
 };
@@ -108,9 +108,11 @@ export default function AdminCapabilitiesPage() {
     queryFn: () => apiClient.admin.capabilities(),
   });
   const skillsQuery = useQuery({ queryKey: queryKeys.admin.skills, queryFn: () => apiClient.admin.skills() });
+  const toolCatalogQuery = useQuery({ queryKey: ["tools", "catalog"], queryFn: () => apiClient.toolCatalog() });
 
   const capabilities = capabilitiesQuery.data ?? [];
   const skills = skillsQuery.data ?? [];
+  const toolCatalog = toolCatalogQuery.data ?? [];
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: queryKeys.admin.capabilities });
 
@@ -287,7 +289,11 @@ export default function AdminCapabilitiesPage() {
 
               <div className="grid gap-2">
                 <span className="text-xs font-medium text-muted-foreground">工具白名单</span>
-                <ToolPicker value={editing.form.tools} onChange={(next) => patchForm({ tools: next })} />
+                <ToolPicker
+                  tools={toolCatalog}
+                  value={editing.form.tools}
+                  onChange={(next) => patchForm({ tools: next })}
+                />
               </div>
 
               <div className="grid gap-2">

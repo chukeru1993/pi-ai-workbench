@@ -1,12 +1,20 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { FileText, ThumbsDown, ThumbsUp } from "lucide-react";
+import { ExternalLink, FileText, ThumbsDown, ThumbsUp } from "lucide-react";
 import type { PlaybookInfo } from "@workbench/shared";
 import { apiClient } from "../../lib/api.ts";
 import { formatRelativeTime } from "../../lib/format.ts";
 import { Button } from "../ui/button.tsx";
+import { Markdown } from "../chat/markdown.tsx";
 import { PlaybookStatusBadge } from "./status-badge.tsx";
+
+const TYPE_LABEL: Record<PlaybookInfo["type"], string> = {
+  troubleshooting: "故障排查",
+  config: "配置说明",
+  sop: "操作手册",
+  manual: "手册",
+};
 
 interface FeedbackState {
   busy: boolean;
@@ -32,6 +40,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 export function PlaybookDetail({ playbook, feedback, showEvidence = false }: Props) {
   const evidence = playbook.evidence;
+  const isImport = playbook.origin === "dingtalk";
   return (
     <article className="grid min-w-0 gap-4">
       <header className="grid min-w-0 gap-2">
@@ -40,10 +49,37 @@ export function PlaybookDetail({ playbook, feedback, showEvidence = false }: Pro
           <PlaybookStatusBadge status={playbook.status} />
           <span className="text-xs text-muted-foreground">v{playbook.version}</span>
         </div>
-        <div className="text-xs text-muted-foreground">
-          {[playbook.product ?? "未分类", playbook.category ?? "未分类"].join(" / ")} · 更新于{" "}
-          {formatRelativeTime(playbook.updatedAt)}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+          <span className="rounded-sm bg-muted px-1.5 py-0.5 text-foreground">{TYPE_LABEL[playbook.type]}</span>
+          <span
+            className={
+              isImport
+                ? "rounded-sm bg-warning/10 px-1.5 py-0.5 text-warning"
+                : "rounded-sm bg-success/10 px-1.5 py-0.5 text-success"
+            }
+          >
+            {isImport ? "历史导入" : "会话沉淀"}
+          </span>
+          <span>{[playbook.product ?? "未分类", playbook.category ?? "未分类"].join(" / ")}</span>
+          <span>· 更新于 {formatRelativeTime(playbook.updatedAt)}</span>
         </div>
+        {isImport && (
+          <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span className="[overflow-wrap:anywhere]">来源：{playbook.sourceTitle ?? "（未记录）"}</span>
+            {playbook.sourceUrl && (
+              <a
+                href={playbook.sourceUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-info hover:underline"
+              >
+                查看原文
+                <ExternalLink className="size-3" />
+              </a>
+            )}
+            <span>· 历史文档，请核对是否仍适用</span>
+          </div>
+        )}
       </header>
 
       {playbook.reviewNote && (
@@ -109,36 +145,50 @@ export function PlaybookDetail({ playbook, feedback, showEvidence = false }: Pro
         </>
       )}
 
-      {playbook.symptom && <Section title="问题现象"><p className="whitespace-pre-wrap">{playbook.symptom}</p></Section>}
-      {playbook.scope && <Section title="适用范围"><p>{playbook.scope}</p></Section>}
-      {playbook.rootCause && <Section title="根因分析"><p className="whitespace-pre-wrap">{playbook.rootCause}</p></Section>}
-
-      {playbook.steps.length > 0 && (
-        <Section title="排查步骤">
-          <ol className="grid gap-1">
-            {playbook.steps.map((step, index) => (
-              <li key={index} className="flex gap-2">
-                <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-medium">
-                  {index + 1}
-                </span>
-                <span>{step}</span>
-              </li>
-            ))}
-          </ol>
+      {isImport && playbook.bodyMd ? (
+        <Section title={`文档原文${playbook.images.length ? `（配图 ${playbook.images.length} 张）` : ""}`}>
+          <Markdown
+            content={playbook.bodyMd}
+            resolveImageSrc={(src) => {
+              const match = /^img\/(.+)$/.exec(src);
+              return match ? apiClient.knowledgeImageUrl(playbook.id, match[1]) : undefined;
+            }}
+          />
         </Section>
+      ) : (
+        <>
+          {playbook.symptom && <Section title="问题现象"><p className="whitespace-pre-wrap">{playbook.symptom}</p></Section>}
+          {playbook.scope && <Section title="适用范围"><p>{playbook.scope}</p></Section>}
+          {playbook.rootCause && <Section title="根因分析"><p className="whitespace-pre-wrap">{playbook.rootCause}</p></Section>}
+
+          {playbook.steps.length > 0 && (
+            <Section title="排查步骤">
+              <ol className="grid gap-1">
+                {playbook.steps.map((step, index) => (
+                  <li key={index} className="flex gap-2">
+                    <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-medium">
+                      {index + 1}
+                    </span>
+                    <span>{step}</span>
+                  </li>
+                ))}
+              </ol>
+            </Section>
+          )}
+
+          {playbook.solution && <Section title="解决方案"><p className="whitespace-pre-wrap">{playbook.solution}</p></Section>}
+
+          {playbook.commands && (
+            <Section title="相关 SQL/命令">
+              <pre className="overflow-x-auto rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap">
+                {playbook.commands}
+              </pre>
+            </Section>
+          )}
+
+          {playbook.notes && <Section title="注意事项"><p className="whitespace-pre-wrap">{playbook.notes}</p></Section>}
+        </>
       )}
-
-      {playbook.solution && <Section title="解决方案"><p className="whitespace-pre-wrap">{playbook.solution}</p></Section>}
-
-      {playbook.commands && (
-        <Section title="相关 SQL/命令">
-          <pre className="overflow-x-auto rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap">
-            {playbook.commands}
-          </pre>
-        </Section>
-      )}
-
-      {playbook.notes && <Section title="注意事项"><p className="whitespace-pre-wrap">{playbook.notes}</p></Section>}
 
       {playbook.status === "published" && feedback && (
         <section className="grid gap-2 border-t border-border pt-4">

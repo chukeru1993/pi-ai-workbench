@@ -1,57 +1,72 @@
 "use client";
 
-import { cn } from "../lib/utils.ts";
-import { TOOL_CATALOG, TOOL_GROUPS } from "../lib/tool-catalog.ts";
+import type { ToolCatalogEntry, ToolGroup } from "@workbench/shared";
+
+/** Group labels and ordering; the entries themselves come from the backend. */
+const GROUP_META: Array<{ key: ToolGroup; label: string; hint?: string }> = [
+  { key: "read", label: "内置只读工具" },
+  {
+    key: "write",
+    label: "内置写工具",
+    hint: "写工具会显著扩大权限，为成员能力开启前请确认风险。",
+  },
+  { key: "custom", label: "知识库与自定义工具" },
+];
 
 interface Props {
+  /** Catalog served by GET /api/tools/catalog — the runtime's actual toolset. */
+  tools: ToolCatalogEntry[];
   value: string[];
   onChange: (next: string[]) => void;
+  emptyText?: string;
 }
 
 /**
- * Shared tool whitelist editor. Used by both the capability editor and the
- * debug console so the two surfaces always show the same catalog.
+ * Tool whitelist editor. The allowlist is authoritative at runtime: an unchecked
+ * tool is not registered for the session at all, so what this shows is exactly what
+ * the Agent can call.
  */
-export function ToolPicker({ value, onChange }: Props) {
+export function ToolPicker({ tools, value, onChange, emptyText = "工具目录加载中…" }: Props) {
   const toggle = (name: string) => {
     onChange(value.includes(name) ? value.filter((item) => item !== name) : [...value, name]);
   };
 
+  if (!tools.length) {
+    return <p className="text-[11px] text-muted-foreground">{emptyText}</p>;
+  }
+
   return (
     <div className="grid gap-3">
-      {TOOL_GROUPS.map((group) => (
-        <div key={group.key} className="grid gap-1.5">
-          <div className="text-[11px] font-medium text-muted-foreground">{group.label}</div>
-          <div className="flex flex-wrap gap-1.5">
-            {TOOL_CATALOG.filter((tool) => tool.group === group.key).map((tool) => {
-              const checked = tool.locked ? true : value.includes(tool.name);
-              return (
+      {GROUP_META.map((group) => {
+        const items = tools.filter((tool) => tool.group === group.key);
+        if (!items.length) return null;
+        return (
+          <div key={group.key} className="grid gap-1.5">
+            <div className="text-[11px] font-medium text-muted-foreground">{group.label}</div>
+            <div className="flex flex-wrap gap-1.5">
+              {items.map((tool) => (
                 <label
                   key={tool.name}
                   title={tool.description}
-                  className={cn(
-                    "flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs",
-                    tool.locked
-                      ? "cursor-default border-dashed border-border bg-muted/40"
-                      : "cursor-pointer border-border hover:bg-muted/60",
-                  )}
+                  className="flex cursor-pointer items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs hover:bg-muted/60"
                 >
                   <input
                     type="checkbox"
                     className="size-3.5 accent-primary"
-                    checked={checked}
-                    disabled={tool.locked}
+                    checked={value.includes(tool.name)}
                     onChange={() => toggle(tool.name)}
                   />
                   <span className="font-mono">{tool.name}</span>
-                  {tool.locked && <span className="text-[10px] text-muted-foreground">始终启用</span>}
                 </label>
-              );
-            })}
+              ))}
+            </div>
+            {group.hint && <p className="text-[11px] text-warning">{group.hint}</p>}
           </div>
-          {group.hint && <p className="text-[11px] text-warning">{group.hint}</p>}
-        </div>
-      ))}
+        );
+      })}
+      <p className="text-[11px] text-muted-foreground">
+        未勾选的工具不会注册给 Agent，模型看不到也调不到。
+      </p>
     </div>
   );
 }

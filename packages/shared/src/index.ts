@@ -68,6 +68,23 @@ export interface SkillDescriptor {
 
 export type PlaybookStatus = "draft" | "pending" | "published" | "rejected" | "offline" | "superseded";
 
+/** Content type; drives which body sections are required. */
+export type PlaybookType = "troubleshooting" | "config" | "sop" | "manual";
+
+/** Where an entry came from. Session-distilled entries outrank imports. */
+export type PlaybookOrigin = "session" | "dingtalk";
+
+/** Import self-assessment of how complete the converted entry is. */
+export type PlaybookConfidence = "high" | "medium" | "low";
+
+/** An image attached to an imported entry. */
+export interface KnowledgeImage {
+  /** File name inside the entry's image directory. */
+  file: string;
+  /** Description generated at conversion time (also present inline in bodyMd). */
+  caption: string | null;
+}
+
 /** Structured draft produced by playbook-distill before review. */
 export interface PlaybookDraft {
   title: string;
@@ -115,6 +132,14 @@ export interface KnowledgeSearchHit {
   matchedFields: string[];
   updatedAt: string;
   version: number;
+  /** Content type, so callers can tell a config note from a troubleshooting entry. */
+  type: PlaybookType;
+  /** `session` entries outrank `dingtalk` imports. */
+  origin: PlaybookOrigin;
+  /** Reviewer-confirmed metadata (sort boost). */
+  metadataVerified: boolean;
+  /** Source document title for imports; null for session-distilled entries. */
+  sourceTitle: string | null;
 }
 
 /** Admin-maintained product/category dictionary entry. */
@@ -143,6 +168,28 @@ export interface PlaybookInfo {
   product: string | null;
   /** Problem category, filled by the reviewer on publish. */
   category: string | null;
+  /** Content type; `manual` is reserved for large handbooks. */
+  type: PlaybookType;
+  /** `session` = distilled from a conversation; `dingtalk` = imported document. */
+  origin: PlaybookOrigin;
+  /** Full original markdown with inline image markers (imports only). */
+  bodyMd: string | null;
+  /** Images referenced by the entry. */
+  images: KnowledgeImage[];
+  /** Source document link; empty for locally exported files. */
+  sourceUrl: string | null;
+  /** Source document title (or original file name). */
+  sourceTitle: string | null;
+  /** Import completeness self-assessment. */
+  confidence: PlaybookConfidence | null;
+  /** Reviewer confirmed the metadata (sort boost). */
+  metadataVerified: boolean;
+  /** Handbook parent entry — reserved. */
+  parentId: string | null;
+  /** Handbook section path — reserved. */
+  sectionPath: string | null;
+  /** Handbook shared prerequisites — reserved. */
+  prerequisite: string | null;
   tags: string[];
   errorCodes: string[];
   version: number;
@@ -302,6 +349,19 @@ export interface ResourceInfo {
   description: string;
   enabled: boolean;
   source: "builtin" | "extension" | "skill" | "mcp";
+}
+
+/** Grouping used by the tool whitelist editor. */
+export type ToolGroup = "read" | "write" | "custom";
+
+/**
+ * One entry of the tool catalog served by the backend. The web UI renders exactly
+ * this list, so a tool can never be callable without being maintainable on the card.
+ */
+export interface ToolCatalogEntry {
+  name: string;
+  group: ToolGroup;
+  description: string;
 }
 
 export interface AuditLogInfo {

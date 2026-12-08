@@ -176,6 +176,31 @@ export const playbooks = sqliteTable(
     product: text("product"),
     /** Problem category, e.g. 数据库对象缺失. Filled by the reviewer on publish. */
     category: text("category"),
+    /**
+     * Content type. Drives which body sections are required.
+     * `manual` is reserved for large handbooks (not imported yet).
+     */
+    type: text("type").notNull().default("troubleshooting"),
+    /** Where the entry came from: session distillation or a DingTalk import. */
+    origin: text("origin").notNull().default("session"),
+    /** Full original markdown (includes inline image markers). */
+    bodyMd: text("body_md"),
+    /** Image inventory: [{ file, caption }] with data-root-relative paths. */
+    imagesJson: text("images_json"),
+    /** DingTalk document link. Empty for locally exported files. */
+    sourceUrl: text("source_url"),
+    /** DingTalk document title (or original file name). */
+    sourceTitle: text("source_title"),
+    /** Import self-assessment: high | medium | low. */
+    confidence: text("confidence"),
+    /** Reviewer has confirmed the metadata (sort boost). */
+    metadataVerified: integer("metadata_verified").notNull().default(0),
+    /** Handbook parent entry — reserved, always null until handbooks are imported. */
+    parentId: text("parent_id"),
+    /** Handbook section path — reserved, always null until handbooks are imported. */
+    sectionPath: text("section_path"),
+    /** Handbook shared prerequisites — reserved, always null until handbooks are imported. */
+    prerequisite: text("prerequisite"),
     tagsJson: text("tags_json").notNull().default("[]"),
     errorCodesJson: text("error_codes_json").notNull().default("[]"),
     /** Version chain; ops only ever see the latest published row. */

@@ -10,6 +10,8 @@ export interface ServerConfig {
   workspaceRoot: string;
   /** Isolated attachment storage: <uploadRoot>/<userId>/<sessionId>/. */
   uploadRoot: string;
+  /** Imported knowledge images: <knowledgeRoot>/<playbookId>/<file>. */
+  knowledgeRoot: string;
   authPath: string;
   modelsPath: string | undefined;
   /** Absolute path to resources/skills (contains skill dirs with SKILL.md). */
@@ -47,6 +49,7 @@ export function loadConfig(): ServerConfig {
     sessionRoot: `${dataRoot}/sessions`,
     workspaceRoot: `${dataRoot}/workspaces`,
     uploadRoot: `${dataRoot}/uploads`,
+    knowledgeRoot: `${dataRoot}/knowledge`,
     authPath: fromRoot(process.env.WORKBENCH_AUTH_PATH ?? `${dataRoot}/secure/auth.json`),
     modelsPath: process.env.WORKBENCH_MODELS_PATH ? fromRoot(process.env.WORKBENCH_MODELS_PATH) : undefined,
     skillsRoot: fromRoot("resources/skills"),

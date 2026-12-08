@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { imageMimeType, readKnowledgeImage } from "../knowledge-images.ts";
 import { ConflictError, NotFoundError, Repository, type WorkbenchDatabase } from "@workbench/database";
 import type {
   KnowledgeEvidence,
@@ -240,6 +241,46 @@ export function registerPlaybookRoutes(deps: { server: FastifyInstance; config: 
     return hits;
   });
 
+  /**
+   * Paged search for the knowledge UI: returns `{ hits, total }` so the list can
+   * page and show a count. The unpaged `/search` below stays for the agent tool
+   * path and older callers.
+   */
+  server.get("/api/playbooks/search-page", async (request) => {
+    const wid = workspaceOf(request, config);
+    const params = request.query as {
+      q?: string;
+      product?: string;
+      category?: string;
+      type?: string;
+      limit?: string;
+      offset?: string;
+    };
+    const page = repo.searchKnowledgePaged(wid, params.q ?? "", {
+      limit: Number(params.limit ?? 20),
+      offset: Number(params.offset ?? 0),
+      product: params.product?.trim() || null,
+      category: params.category?.trim() || null,
+      type: params.type?.trim() || null,
+    });
+    // Only the first page of a real query is recorded, so paging does not inflate
+    // the zero-hit statistics that feed retrieval tuning.
+    if (params.q?.trim() && Number(params.offset ?? 0) === 0) {
+      try {
+        repo.recordKnowledgeSearch({
+          workspaceId: wid,
+          userId: request.principal?.userId ?? null,
+          query: params.q,
+          hitCount: page.total,
+          topPlaybookId: page.hits[0]?.id ?? null,
+        });
+      } catch {
+        // Telemetry must never break search.
+      }
+    }
+    return page;
+  });
+
   server.post("/api/playbooks/:id/feedback", async (request, reply) => {
     const { id } = request.params as { id: string };
     const wid = workspaceOf(request, config);
@@ -267,6 +308,22 @@ export function registerPlaybookRoutes(deps: { server: FastifyInstance; config: 
     const playbook = repo.getPlaybook(wid, id);
     if (!playbook || !canAccess(request, playbook)) return fail(reply, 404, `Playbook ${id} not found`);
     return playbook;
+  });
+
+  /**
+   * Imported entry images. Stored as data-root-relative files under
+   * <knowledgeRoot>/<playbookId>/, so only names from the recorded inventory are
+   * served — never a caller-supplied path.
+   */
+  server.get("/api/knowledge/:id/images/:file", async (request, reply) => {
+    const { id, file } = request.params as { id: string; file: string };
+    const wid = workspaceOf(request, config);
+    const playbook = repo.getPlaybook(wid, id);
+    if (!playbook || !canAccess(request, playbook)) return fail(reply, 404, `Playbook ${id} not found`);
+    const bytes = readKnowledgeImage(config.knowledgeRoot, id, file, playbook.images);
+    if (!bytes) return fail(reply, 404, `Image ${file} not found`);
+    reply.header("cache-control", "private, max-age=300");
+    return reply.type(imageMimeType(file)).send(bytes);
   });
 
   // Owners may fix their own pending submission before review.
@@ -361,11 +418,65 @@ export function registerPlaybookRoutes(deps: { server: FastifyInstance; config: 
     return matches;
   });
 
+  /**
+   * Correct classification metadata on any entry (including published imports)
+   * and flag it as human-verified. Content is untouched — that's the PATCH above.
+   */
+  server.patch("/api/admin/playbooks/:id/metadata", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const wid = workspaceOf(request, config);
+    const playbook = repo.getPlaybook(wid, id);
+    if (!playbook) return fail(reply, 404, `Playbook ${id} not found`);
+    const body = (request.body ?? {}) as {
+      product?: unknown;
+      category?: unknown;
+      tags?: unknown;
+      errorCodes?: unknown;
+      type?: unknown;
+      confidence?: unknown;
+      metadataVerified?: unknown;
+    };
+    const asString = (value: unknown) => (typeof value === "string" ? value.trim() : undefined);
+    const asList = (value: unknown) =>
+      Array.isArray(value) ? [...new Set(value.map((item) => String(item).trim()).filter(Boolean))] : undefined;
+    const type = asString(body.type);
+    if (type !== undefined && !["troubleshooting", "config", "sop", "manual"].includes(type)) {
+      return fail(reply, 400, `Invalid type: ${type}`);
+    }
+    const updated = repo.updatePlaybookMetadata(wid, id, {
+      product: asString(body.product),
+      category: asString(body.category),
+      tags: asList(body.tags),
+      errorCodes: asList(body.errorCodes),
+      type,
+      confidence: asString(body.confidence),
+      metadataVerified: typeof body.metadataVerified === "boolean" ? body.metadataVerified : undefined,
+    });
+    repo.appendAudit({
+      workspaceId: playbook.workspaceId,
+      userId: request.principal?.userId,
+      action: "playbook.metadata",
+      resourceType: "playbook",
+      resourceId: id,
+    });
+    return updated;
+  });
+
   server.patch("/api/admin/playbooks/:id", async (request, reply) => {
     const { id } = request.params as { id: string };
     const wid = workspaceOf(request, config);
     const playbook = repo.getPlaybook(wid, id);
     if (!playbook) return fail(reply, 404, `Playbook ${id} not found`);
+    // Imported entries render `body_md`, which this endpoint cannot rewrite — editing
+    // only the structured fields would leave the visible text and the indexed text
+    // disagreeing. Text fixes belong in the archived Markdown + a re-import.
+    if (playbook.origin === "dingtalk") {
+      return fail(
+        reply,
+        409,
+        "Imported entries keep their original document; edit the archived Markdown and re-run import-knowledge instead.",
+      );
+    }
     const data = playbookBody(request.body as Record<string, unknown>, playbook.workspaceId, playbook.createdBy);
     if (!data.title) return fail(reply, 400, "title is required");
     const updated = repo.updatePlaybook(wid, id, {

@@ -112,6 +112,38 @@ describe("Capability cards (M2)", () => {
     expect(published.json()[0].profile.systemPrompt).toBe("你是 HIS 查询助手。");
   });
 
+  it("publish gate rejects tool names the runtime cannot register", async () => {
+    const card = await createCard({
+      name: "工具名写错的卡片",
+      profile: { skills: ["research"], tools: ["read", "search_playbookz"] },
+    });
+    const blocked = await instance.app.inject({
+      method: "POST",
+      url: `/api/admin/capabilities/${card.id}/status`,
+      headers: admin(),
+      payload: { status: "published" },
+    });
+    expect(blocked.statusCode).toBe(400);
+    // The allowlist is authoritative, so a typo here means the card advertises a tool
+    // the Agent can never call — block it at publish time instead of at call time.
+    expect(blocked.json().error).toContain("search_playbookz");
+  });
+
+  it("serves one tool catalog used by both the editor and the runtime", async () => {
+    const catalog = await instance.app.inject({ method: "GET", url: "/api/tools/catalog", headers: admin() });
+    expect(catalog.statusCode).toBe(200);
+    const entries = catalog.json() as Array<{ name: string; group: string }>;
+    const names = entries.map((entry) => entry.name);
+    expect(names).toContain("read");
+    expect(names).toContain("get_knowledge_image");
+    // Every advertised custom tool must be a real custom tool, or the checkbox lies.
+    expect(names.filter((name) => name.startsWith("search_") || name.startsWith("get_"))).toEqual(
+      expect.arrayContaining(["search_playbooks", "get_playbook", "get_knowledge_image"]),
+    );
+    expect(new Set(names).size).toBe(names.length);
+    expect(entries.every((entry) => ["read", "write", "custom"].includes(entry.group))).toBe(true);
+  });
+
   it("member launches a session from a published card; profile and link are bound", async () => {
     const card = await createCard();
     await instance.app.inject({ method: "POST", url: `/api/admin/capabilities/${card.id}/status`, headers: admin(), payload: { status: "published" } });

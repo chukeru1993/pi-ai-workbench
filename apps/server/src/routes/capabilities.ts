@@ -6,6 +6,7 @@ import { Repository, NotFoundError, type WorkbenchDatabase } from "@workbench/da
 import type { AgentProfileInfo, CapabilityInfo } from "@workbench/shared";
 import type { EnvCredentialStore } from "@workbench/agent-runtime";
 import type { ServerConfig } from "../config.ts";
+import { isKnownTool } from "../tool-catalog.ts";
 
 export interface CapabilityRouteDeps {
   server: FastifyInstance;
@@ -61,12 +62,17 @@ export function discoverSkillNames(root: string): Array<{ name: string; descript
   return result;
 }
 
-/** Publish gate: every referenced skill must exist and the model must have credentials. */
+/** Publish gate: every referenced skill and tool must exist, and the model needs credentials. */
 function publishBlockers(profile: AgentProfileInfo, skillsRoot: string, config: ServerConfig, credentials: EnvCredentialStore): string[] {
   const problems: string[] = [];
   const known = new Set(discoverSkillNames(skillsRoot).map((skill) => skill.name));
   for (const skill of profile.skills) {
     if (!known.has(skill)) problems.push(`Skill 不存在：${skill}`);
+  }
+  // The allowlist is authoritative at runtime, so an unknown name here means the
+  // card promises something the Agent can never call.
+  for (const tool of profile.tools) {
+    if (!isKnownTool(tool)) problems.push(`工具不存在：${tool}`);
   }
   const provider = profile.modelProvider ?? config.model?.provider;
   if (!provider) problems.push("未配置模型（profile 与全局均为空）");

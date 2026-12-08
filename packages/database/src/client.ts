@@ -165,6 +165,64 @@ export function bootstrapSchema(sqlite: Database.Database): void {
     CREATE INDEX IF NOT EXISTS knowledge_search_events_workspace_idx
       ON knowledge_search_events(workspace_id, created_at);
 
+    UPDATE playbooks SET published_at = updated_at
+    WHERE status = 'published' AND published_at IS NULL;
+    UPDATE playbooks SET last_verified_at = published_at
+    WHERE status = 'published' AND last_verified_at IS NULL AND published_at IS NOT NULL;
+
+    -- Custom tools used to be injected regardless of a Profile's allowlist. They are
+    -- now gated by it (see pi-adapter resolveTools), so seed the knowledge tools into
+    -- profiles that predate the change; otherwise existing capabilities lose them
+    -- silently and the card checklist would no longer match what the Agent can call.
+    UPDATE agent_profiles
+    SET tools_json = (
+      SELECT json_group_array(name) FROM (
+        SELECT DISTINCT name FROM (
+          SELECT value AS name FROM json_each(agent_profiles.tools_json)
+          UNION ALL SELECT 'search_playbooks'
+          UNION ALL SELECT 'get_playbook'
+          UNION ALL SELECT 'get_knowledge_image'
+        ) ORDER BY name
+      )
+    )
+    WHERE tools_json IS NOT NULL
+      AND json_valid(tools_json)
+      AND tools_json NOT LIKE '%search_playbooks%';
+  `);
+  // Knowledge-import fields (docs/钉钉知识库导入改造方案.md §10). Added after the
+  // base table so databases bootstrapped earlier pick them up incrementally.
+  addColumn("playbooks", "type", "TEXT NOT NULL DEFAULT 'troubleshooting'");
+  addColumn("playbooks", "origin", "TEXT NOT NULL DEFAULT 'session'");
+  addColumn("playbooks", "body_md", "TEXT");
+  addColumn("playbooks", "images_json", "TEXT");
+  addColumn("playbooks", "source_url", "TEXT");
+  addColumn("playbooks", "source_title", "TEXT");
+  addColumn("playbooks", "confidence", "TEXT");
+  addColumn("playbooks", "metadata_verified", "INTEGER NOT NULL DEFAULT 0");
+  addColumn("playbooks", "parent_id", "TEXT");
+  addColumn("playbooks", "section_path", "TEXT");
+  addColumn("playbooks", "prerequisite", "TEXT");
+  ensurePlaybookFts(sqlite);
+}
+
+/**
+ * FTS5 cannot add a column in place, so the index is dropped and rebuilt when the
+ * column set changes. `body` carries full text at a low BM25 weight so metadata
+ * hits still outrank it while nothing becomes unreachable (see §6.2 of the plan).
+ */
+function ensurePlaybookFts(sqlite: Database.Database): void {
+  const columns = (sqlite.prepare("PRAGMA table_info(playbooks_fts)").all() as Array<{ name: string }>).map(
+    (column) => column.name,
+  );
+  if (columns.length > 0 && !columns.includes("body")) {
+    sqlite.exec(`
+      DROP TRIGGER IF EXISTS playbooks_fts_ai;
+      DROP TRIGGER IF EXISTS playbooks_fts_ad;
+      DROP TRIGGER IF EXISTS playbooks_fts_au;
+      DROP TABLE IF EXISTS playbooks_fts;
+    `);
+  }
+  sqlite.exec(`
     CREATE VIRTUAL TABLE IF NOT EXISTS playbooks_fts USING fts5(
       playbook_id UNINDEXED,
       title,
@@ -176,36 +234,33 @@ export function bootstrapSchema(sqlite: Database.Database): void {
       steps,
       solution,
       tags,
+      body,
       tokenize = 'trigram'
     );
     CREATE TRIGGER IF NOT EXISTS playbooks_fts_ai AFTER INSERT ON playbooks BEGIN
-      INSERT INTO playbooks_fts(playbook_id, title, symptom, product, category, error_codes, root_cause, steps, solution, tags)
+      INSERT INTO playbooks_fts(playbook_id, title, symptom, product, category, error_codes, root_cause, steps, solution, tags, body)
       VALUES (new.id, new.title, IFNULL(new.symptom, ''), IFNULL(new.product, ''), IFNULL(new.category, ''),
               IFNULL(new.error_codes_json, ''), IFNULL(new.root_cause, ''), IFNULL(new.steps_json, ''),
-              IFNULL(new.solution, ''), IFNULL(new.tags_json, ''));
+              IFNULL(new.solution, ''), IFNULL(new.tags_json, ''), IFNULL(new.body_md, ''));
     END;
     CREATE TRIGGER IF NOT EXISTS playbooks_fts_ad AFTER DELETE ON playbooks BEGIN
       DELETE FROM playbooks_fts WHERE playbook_id = old.id;
     END;
     CREATE TRIGGER IF NOT EXISTS playbooks_fts_au AFTER UPDATE ON playbooks BEGIN
       DELETE FROM playbooks_fts WHERE playbook_id = old.id;
-      INSERT INTO playbooks_fts(playbook_id, title, symptom, product, category, error_codes, root_cause, steps, solution, tags)
+      INSERT INTO playbooks_fts(playbook_id, title, symptom, product, category, error_codes, root_cause, steps, solution, tags, body)
       VALUES (new.id, new.title, IFNULL(new.symptom, ''), IFNULL(new.product, ''), IFNULL(new.category, ''),
               IFNULL(new.error_codes_json, ''), IFNULL(new.root_cause, ''), IFNULL(new.steps_json, ''),
-              IFNULL(new.solution, ''), IFNULL(new.tags_json, ''));
+              IFNULL(new.solution, ''), IFNULL(new.tags_json, ''), IFNULL(new.body_md, ''));
     END;
-
-    INSERT INTO playbooks_fts(playbook_id, title, symptom, product, category, error_codes, root_cause, steps, solution, tags)
+  `);
+  sqlite.exec(`
+    INSERT INTO playbooks_fts(playbook_id, title, symptom, product, category, error_codes, root_cause, steps, solution, tags, body)
     SELECT p.id, p.title, IFNULL(p.symptom, ''), IFNULL(p.product, ''), IFNULL(p.category, ''),
            IFNULL(p.error_codes_json, ''), IFNULL(p.root_cause, ''), IFNULL(p.steps_json, ''),
-           IFNULL(p.solution, ''), IFNULL(p.tags_json, '')
+           IFNULL(p.solution, ''), IFNULL(p.tags_json, ''), IFNULL(p.body_md, '')
     FROM playbooks p
     WHERE NOT EXISTS (SELECT 1 FROM playbooks_fts f WHERE f.playbook_id = p.id);
-
-    UPDATE playbooks SET published_at = updated_at
-    WHERE status = 'published' AND published_at IS NULL;
-    UPDATE playbooks SET last_verified_at = published_at
-    WHERE status = 'published' AND last_verified_at IS NULL AND published_at IS NOT NULL;
   `);
 }
 

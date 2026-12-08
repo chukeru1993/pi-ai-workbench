@@ -15,6 +15,7 @@ import { registerPlaybookRoutes } from "./routes/playbooks.ts";
 import { registerTaxonomyRoutes } from "./routes/taxonomy.ts";
 import { registerUploadRoutes } from "./routes/uploads.ts";
 import { registerRoutes } from "./routes/index.ts";
+import { imageMimeType, readKnowledgeImage } from "./knowledge-images.ts";
 import { APP_VERSION } from "./version.ts";
 
 export interface AppInstance {
@@ -78,6 +79,18 @@ export async function createApp(options: CreateAppOptions = {}): Promise<AppInst
             return hits;
           },
           get: (id) => repo.getPlaybook(workspaceId, id),
+          loadImage: (playbookId, file) => {
+            const playbook = repo.getPlaybook(workspaceId, playbookId);
+            if (!playbook || playbook.status !== "published") return null;
+            const bytes = readKnowledgeImage(config.knowledgeRoot, playbookId, file, playbook.images);
+            if (!bytes) return null;
+            const recorded = playbook.images.find((image) => image.file === file);
+            return {
+              data: bytes.toString("base64"),
+              mimeType: imageMimeType(file),
+              caption: recorded?.caption ?? null,
+            };
+          },
         }),
       ],
     });
