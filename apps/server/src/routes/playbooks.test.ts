@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach, afterEach } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { createApp } from "../app.ts";
 import { loadConfig } from "../config.ts";
 import { seedPublishedCapability } from "./test-support.ts";
@@ -605,5 +605,87 @@ describe("Playbooks (M4)", () => {
       headers: { cookie: aliceCookie },
     });
     expect(traversal.statusCode).toBe(404);
+  });
+
+  it("copies evidence attachments into the entry's knowledge directory", async () => {
+    const up = await instance.app.inject({
+      method: "POST",
+      url: `/api/workspaces/team/sessions/${aliceSession}/uploads`,
+      headers: { cookie: aliceCookie },
+      payload: { filename: "报错截图.png", mimeType: "image/png", dataBase64: PNG_BASE64 },
+    });
+    expect(up.statusCode).toBe(201);
+    const uploadId = up.json<UploadInfo>().id;
+
+    const submitted = await instance.app.inject({
+      method: "POST",
+      url: `/api/workspaces/team/sessions/${aliceSession}/playbooks`,
+      headers: { cookie: aliceCookie },
+      payload: {
+        ...DRAFT,
+        evidence: { problemText: "打开职工信息时报错，见截图", uploads: [uploadId], keyMessages: [] },
+      },
+    });
+    expect(submitted.statusCode).toBe(201);
+    const playbook = submitted.json<PlaybookInfo>();
+    expect(playbook.evidence?.uploads[0]?.file).toBe("01-1.png");
+    expect(playbook.images.map((image) => image.file)).toEqual(["01-1.png"]);
+    expect(existsSync(join(dir, "knowledge", playbook.id, "01-1.png"))).toBe(true);
+
+    const served = await instance.app.inject({
+      method: "GET",
+      url: `/api/knowledge/${playbook.id}/images/01-1.png`,
+      headers: { cookie: aliceCookie },
+    });
+    expect(served.statusCode).toBe(200);
+    expect(served.headers["content-type"]).toContain("image/png");
+  });
+
+  it("hard-deleting a session removes its uploads but keeps distilled knowledge", async () => {
+    const up = await instance.app.inject({
+      method: "POST",
+      url: `/api/workspaces/team/sessions/${aliceSession}/uploads`,
+      headers: { cookie: aliceCookie },
+      payload: { filename: "报错截图.png", mimeType: "image/png", dataBase64: PNG_BASE64 },
+    });
+    const info = up.json<UploadInfo>();
+    const submitted = await instance.app.inject({
+      method: "POST",
+      url: `/api/workspaces/team/sessions/${aliceSession}/playbooks`,
+      headers: { cookie: aliceCookie },
+      payload: {
+        ...DRAFT,
+        evidence: { problemText: "见截图", uploads: [info.id], keyMessages: [] },
+      },
+    });
+    const playbookId = submitted.json<PlaybookInfo>().id;
+    await instance.app.inject({
+      method: "POST",
+      url: `/api/admin/playbooks/${playbookId}/review`,
+      headers: { cookie: adminCookie },
+      payload: { action: "approve", ...CLASSIFICATION },
+    });
+    expect(existsSync(join(dir, "uploads", info.userId, aliceSession, basename(info.storedPath)))).toBe(true);
+
+    const deleted = await instance.app.inject({
+      method: "DELETE",
+      url: `/api/workspaces/team/sessions/${aliceSession}?hard=true`,
+      headers: { cookie: aliceCookie },
+    });
+    expect(deleted.statusCode).toBe(200);
+    expect(deleted.json().cleanup.deletedFiles).toBe(1);
+
+    // Session artifacts are gone…
+    expect(existsSync(join(dir, "uploads", info.userId, aliceSession))).toBe(false);
+    const rows = instance.database.sqlite.prepare("SELECT COUNT(*) AS c FROM uploads WHERE session_id = ?").get(aliceSession);
+    expect(rows.c).toBe(0);
+    // …but the knowledge entry keeps its own copy and stays servable.
+    expect(existsSync(join(dir, "knowledge", playbookId, "01-1.png"))).toBe(true);
+    const served = await instance.app.inject({
+      method: "GET",
+      url: `/api/knowledge/${playbookId}/images/01-1.png`,
+      headers: { cookie: adminCookie },
+    });
+    expect(served.statusCode).toBe(200);
   });
 });

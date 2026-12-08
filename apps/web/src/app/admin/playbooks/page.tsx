@@ -23,7 +23,7 @@ import { cn } from "../../../lib/utils.ts";
 import { PlaybookForm } from "../../../components/PlaybookForm.tsx";
 import { KnowledgeListItem } from "../../../components/knowledge/knowledge-list-item.tsx";
 import { TYPE_OPTIONS } from "../../../components/knowledge/labels.ts";
-import { PlaybookDetail } from "../../../components/knowledge/playbook-detail.tsx";
+import { PlaybookDetail, evidenceUrl } from "../../../components/knowledge/playbook-detail.tsx";
 import { PlaybookStatusBadge } from "../../../components/knowledge/status-badge.tsx";
 import { useConfirm } from "../../../components/ui/confirm-dialog.tsx";
 import { Badge } from "../../../components/ui/badge.tsx";
@@ -673,14 +673,14 @@ export default function AdminPlaybooksPage() {
                           // Click-through to the original: error screenshots are
                           // unreadable as cropped thumbnails.
                           <a
-                            href={apiClient.uploadContentUrl(upload.id)}
+                            href={evidenceUrl(selected, upload)}
                             target="_blank"
                             rel="noreferrer"
                             className="block"
                             title="点击查看原图"
                           >
                             <img
-                              src={apiClient.uploadContentUrl(upload.id)}
+                              src={evidenceUrl(selected, upload)}
                               alt={upload.filename}
                               className="max-h-40 w-full rounded bg-muted object-contain"
                             />
@@ -704,7 +704,7 @@ export default function AdminPlaybooksPage() {
                             </Button>
                           )}
                           <Button asChild variant="outline" size="sm" className="h-6 px-1.5 text-[11px]">
-                            <a href={apiClient.uploadContentUrl(upload.id)} download>
+                            <a href={evidenceUrl(selected, upload)} download>
                               <Download />
                               下载
                             </a>

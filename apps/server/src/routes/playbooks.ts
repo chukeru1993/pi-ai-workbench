@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { imageMimeType, readKnowledgeImage } from "../knowledge-images.ts";
+import { imageMimeType, readKnowledgeImage, storeKnowledgeFile } from "../knowledge-images.ts";
+import { resolveStoredPath } from "../storage-paths.ts";
 import { ConflictError, NotFoundError, Repository, type WorkbenchDatabase } from "@workbench/database";
 import type {
   KnowledgeEvidence,
   KnowledgeEvidenceMessage,
   KnowledgeEvidenceUpload,
+  KnowledgeImage,
   KnowledgeSimilarMatch,
   PlaybookDraft,
   PlaybookInfo,
@@ -198,11 +200,33 @@ export function registerPlaybookRoutes(deps: { server: FastifyInstance; config: 
       draft: draftOf(data),
     });
     if (built.error) return fail(reply, 400, built.error);
+    // The entry owns its attachments: copy them out of the session's upload area
+    // first, so deleting the session later cannot break a published entry.
+    const playbookId = randomUUID();
+    const images: KnowledgeImage[] = [];
+    if (built.evidence) {
+      built.evidence.uploads = built.evidence.uploads.map((upload, index) => {
+        const record = repo.getUpload(upload.id);
+        const source = record ? resolveStoredPath(config.dataRoot, record.storedPath) : null;
+        if (!source) return upload;
+        const stored = storeKnowledgeFile({
+          knowledgeRoot: config.knowledgeRoot,
+          playbookId,
+          sourcePath: source,
+          index: index + 1,
+          originalName: upload.filename,
+        });
+        if (!stored) return upload;
+        if (upload.kind === "image") images.push({ file: stored.file, caption: null });
+        return { ...upload, file: stored.file };
+      });
+    }
     // Distilled drafts go straight to review (draft editing happens client-side before submit).
     const playbook = repo.createPlaybook({
-      id: randomUUID(),
+      id: playbookId,
       ...data,
       evidence: built.evidence,
+      images,
       status: "pending",
       sourceSessionId: sid,
     });

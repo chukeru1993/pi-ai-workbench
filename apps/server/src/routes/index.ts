@@ -12,6 +12,7 @@ import type { ServerConfig } from "../config.ts";
 import { EventBus } from "../event-bus.ts";
 import type { ExtensionManager } from "../extension-manager.ts";
 import { resolveStoredPath, toStoredPath } from "../storage-paths.ts";
+import { deleteSessionFiles } from "../session-cleanup.ts";
 import { APP_VERSION } from "../version.ts";
 
 export interface RouteDeps {
@@ -254,14 +255,21 @@ export function registerRoutes({ server, config, database, runtime, eventBus, ex
       if (!canAccessSession(request, row)) return fail(reply, 404, `Session ${sid} not found`);
       await runtime.disposeSession(sid);
       if (hard) {
-        // A6: hard delete — remove Pi's JSONL transcript and all app records.
+        // A6: hard delete — remove Pi's JSONL transcript, app records and every
+        // on-disk artifact the session owns (uploads, workspace dir). Knowledge
+        // entries keep their own copies under data/knowledge/, so they survive.
+        const uploadRows = repo.listUploads(wid, sid);
         const sessionFile = resolveStoredPath(config.dataRoot, row.sessionFile);
         repo.deleteSession(wid, sid);
         if (sessionFile && existsSync(sessionFile)) {
           try { unlinkSync(sessionFile); } catch (error) { console.warn(`[server] could not delete session file ${sessionFile}`, error); }
         }
+        const cleanup = deleteSessionFiles({ dataRoot: config.dataRoot, workspaceId: wid, sessionId: sid, uploads: uploadRows });
+        if (cleanup.removedDirs.length > 0) {
+          console.log(`[server] session ${sid} cleaned: ${cleanup.deletedFiles} upload file(s), ${cleanup.removedDirs.length} dir(s)`);
+        }
         repo.appendAudit({ workspaceId: wid, userId: actorId(request), action: "session.delete", resourceType: "session", resourceId: sid });
-        return { deleted: true, id: sid };
+        return { deleted: true, id: sid, cleanup: { deletedFiles: cleanup.deletedFiles, removedDirs: cleanup.removedDirs.length } };
       }
       const archived = repo.archiveSession(wid, sid);
       repo.appendAudit({ workspaceId: wid, userId: actorId(request), action: "session.archive", resourceType: "session", resourceId: sid });

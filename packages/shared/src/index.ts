@@ -103,6 +103,12 @@ export interface KnowledgeEvidenceUpload {
   filename: string;
   mimeType: string;
   kind: "image" | "text" | "other";
+  /**
+   * File name inside `data/knowledge/<playbookId>/` once the attachment was copied
+   * into the entry's own directory. Entries distilled before this existed only have
+   * `id` (served from `/api/uploads/:id/content`).
+   */
+  file?: string;
 }
 
 /** A short, user-side excerpt for reviewer context. Never a full transcript. */

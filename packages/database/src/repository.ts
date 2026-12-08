@@ -254,11 +254,19 @@ export class Repository {
     return this.updateSession(workspaceId, sessionId, { status: "archived" });
   }
 
-  /** Hard delete: removes tasks, audit rows and the session metadata row. */
+  /** Hard delete: removes tasks, upload rows, knowledge feedback, audit rows and the session row. */
   deleteSession(workspaceId: string, sessionId: string): void {
     this.getSession(workspaceId, sessionId);
     this.w.db.transaction((tx) => {
       tx.delete(tasks).where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.sessionId, sessionId))).run();
+      tx
+        .delete(uploads)
+        .where(and(eq(uploads.workspaceId, workspaceId), eq(uploads.sessionId, sessionId)))
+        .run();
+      tx
+        .delete(knowledgeFeedback)
+        .where(and(eq(knowledgeFeedback.workspaceId, workspaceId), eq(knowledgeFeedback.sessionId, sessionId)))
+        .run();
       tx.delete(auditLogs).where(and(eq(auditLogs.workspaceId, workspaceId), eq(auditLogs.resourceId, sessionId))).run();
       tx
         .delete(agentSessions)

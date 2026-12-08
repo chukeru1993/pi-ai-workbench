@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { existsSync, mkdirSync, copyFileSync, readFileSync, statSync } from "node:fs";
+import { basename, extname, resolve } from "node:path";
 
 /** Content type for the image formats the importer produces. */
 export function imageMimeType(file: string): string {
@@ -9,6 +9,29 @@ export function imageMimeType(file: string): string {
   if (lower.endsWith(".webp")) return "image/webp";
   if (lower.endsWith(".gif")) return "image/gif";
   return "application/octet-stream";
+}
+
+/**
+ * Copy one attachment from `data/uploads/...` into the entry's own directory,
+ * renaming it to `<条目序号>-<序号>.<ext>` (the same convention the DingTalk importer
+ * uses). After this the entry owns its files: deleting the session or the upload no
+ * longer breaks the knowledge base.
+ */
+export function storeKnowledgeFile(input: {
+  knowledgeRoot: string;
+  playbookId: string;
+  sourcePath: string;
+  index: number;
+  originalName: string;
+}): { file: string; sizeBytes: number } | null {
+  if (!existsSync(input.sourcePath)) return null;
+  const dir = resolve(input.knowledgeRoot, input.playbookId);
+  mkdirSync(dir, { recursive: true });
+  const ext = extname(input.originalName).toLowerCase() || extname(input.sourcePath).toLowerCase() || ".bin";
+  const file = `01-${input.index}${ext}`;
+  const target = resolve(dir, file);
+  copyFileSync(input.sourcePath, target);
+  return { file, sizeBytes: statSync(target).size };
 }
 
 /**

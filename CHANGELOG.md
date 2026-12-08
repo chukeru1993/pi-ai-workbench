@@ -7,6 +7,9 @@
 - **钉钉历史知识导入**：迁移 `0006` 为 `playbooks` 增加 11 列（`type`、`origin`、`body_md`、`images_json`、`source_url`、`source_title`、`confidence`、`metadata_verified`、`parent_id`、`section_path`、`prerequisite`）。
 - `scripts/import-knowledge.mjs`：确定性 id、frontmatter 与固定段落解析、校验、清洗、图片落盘、幂等落库，零模型调用，可重复执行。
 - 知识图片目录 `data/knowledge/<playbookId>/` 与读取路由 `GET /api/knowledge/:id/images/:file`（只服务条目登记过的文件名）。
+- **沉淀时附件转存**：提交知识条目时把证据附件复制到 `data/knowledge/<playbookId>/` 并重命名为 `01-N.ext`，同时写入 `images_json`——知识条目自此拥有自己的图片副本。
+- `scripts/migrate-playbook-attachments.mjs`：把历史条目的证据附件补迁到知识目录（幂等，原上传件保留至会话删除）。
+- **会话硬删除同步清理磁盘**：删除 `data/uploads/<userId>/<sessionId>/`、`data/workspaces/<wid>/<sid>/` 与对应 `uploads` / `knowledge_feedback` 行，路径必须落在 dataRoot 内且目录名等于会话 id。
 - 分页检索接口 `GET /api/playbooks/search-page`，返回 `{ hits, total }`，支持 `limit` / `offset` / `type`。
 - `get_knowledge_image` 工具：把截图作为 image 内容块交给模型，Agent 可直接读图回答配置值、报错原文、按钮位置等问题。
 - `GET /api/tools/catalog`：工具清单唯一来源，能力编辑页与调试台共同渲染。
@@ -29,6 +32,7 @@
 - FTS5 不支持 `ALTER TABLE ADD COLUMN` 导致 `body` 列不生效，改为检测缺列后重建并回灌。
 - LIKE 兜底列数由 9 增到 10 时参数填充未同步会导致参数错位。
 - 发布门未校验工具名，卡片可能承诺一个永远调不到的工具。
+- 证据图渲染优先读知识库自有副本，会话删除后不再依赖 uploads 记录。
 
 ### Docs
 

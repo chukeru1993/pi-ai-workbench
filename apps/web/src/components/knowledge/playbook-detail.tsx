@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { ExternalLink, FileText, ThumbsDown, ThumbsUp } from "lucide-react";
-import type { PlaybookInfo } from "@workbench/shared";
+import type { KnowledgeEvidenceUpload, PlaybookInfo } from "@workbench/shared";
 import { apiClient } from "../../lib/api.ts";
 import { formatRelativeTime } from "../../lib/format.ts";
 import { Button } from "../ui/button.tsx";
@@ -15,6 +15,17 @@ const TYPE_LABEL: Record<PlaybookInfo["type"], string> = {
   sop: "操作手册",
   manual: "手册",
 };
+
+/**
+ * Evidence URL. Prefers the entry's own copy under `data/knowledge/` (which survives
+ * the session being deleted) and falls back to the upload route for entries distilled
+ * before attachments were copied into the knowledge directory.
+ */
+export function evidenceUrl(playbook: PlaybookInfo, upload: KnowledgeEvidenceUpload): string {
+  return upload.file
+    ? `/api/knowledge/${playbook.id}/images/${encodeURIComponent(upload.file)}`
+    : apiClient.uploadContentUrl(upload.id);
+}
 
 interface FeedbackState {
   busy: boolean;
@@ -102,12 +113,12 @@ export function PlaybookDetail({ playbook, feedback, showEvidence = false }: Pro
                   upload.kind === "image" ? (
                     <a
                       key={upload.id}
-                      href={apiClient.uploadContentUrl(upload.id)}
+                      href={evidenceUrl(playbook, upload)}
                       target="_blank"
                       rel="noreferrer"
                     >
                       <img
-                        src={apiClient.uploadContentUrl(upload.id)}
+                        src={evidenceUrl(playbook, upload)}
                         alt={upload.filename}
                         className="max-h-36 rounded-md border border-border object-cover"
                       />
@@ -115,7 +126,7 @@ export function PlaybookDetail({ playbook, feedback, showEvidence = false }: Pro
                   ) : (
                     <a
                       key={upload.id}
-                      href={apiClient.uploadContentUrl(upload.id)}
+                      href={evidenceUrl(playbook, upload)}
                       download
                       className="flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs transition-colors hover:bg-muted"
                     >
