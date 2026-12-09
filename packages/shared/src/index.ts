@@ -158,6 +158,14 @@ export interface TaxonomyInfo {
   sortOrder: number;
 }
 
+/** 全局同义词组（如 患者↔病人）：组内任一词命中查询即扩展为整组。 */
+export interface SynonymGroupInfo {
+  id: string;
+  workspaceId: string;
+  terms: string[];
+  updatedAt: string;
+}
+
 /** Troubleshooting playbook distilled from a session (M4). */
 export interface PlaybookInfo {
   id: string;

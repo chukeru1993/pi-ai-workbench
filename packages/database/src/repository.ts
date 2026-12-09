@@ -9,6 +9,7 @@ import {
   extensionConfigs,
   knowledgeFeedback,
   knowledgeSearchEvents,
+  knowledgeSynonyms,
   knowledgeTaxonomy,
   playbooks,
   tasks,
@@ -38,6 +39,7 @@ import type {
   SessionInfo,
   SessionMessage,
   SessionStatus,
+  SynonymGroupInfo,
   TaskInfo,
   TaskStatus,
   TaxonomyInfo,
@@ -82,6 +84,13 @@ export class ConflictError extends Error {
 }
 
 /** Every lookup is scoped by workspaceId — no cross-workspace reads are possible here. */
+function normalizeSynonymTerms(terms: string[]): string[] {
+  const cleaned = [...new Set(terms.map((term) => String(term).trim()).filter(Boolean))];
+  if (cleaned.length < 2) throw new Error("同义词组至少需要 2 个不同的词");
+  return cleaned;
+}
+
+
 export class Repository {
   constructor(private readonly w: WorkbenchDatabase) {}
 
@@ -774,7 +783,18 @@ export class Repository {
       const names = [item.name, ...item.aliases];
       if (names.some((name) => normalized.includes(name.toLowerCase()))) aliasTokens.push(item.name);
     }
-    const tokens = [...new Set([...baseTokens, ...aliasTokens])].slice(0, 10);
+    // Synonym expansion: any term of a group appearing in the query pulls in the
+    // whole group (患者→病人, 就诊→接诊 …). Bidirectional by design. Terms already
+    // present in the query are skipped — only the missing counterparts are added.
+    const synonymTokens: string[] = [];
+    for (const group of this.listSynonyms(workspaceId)) {
+      const terms = group.terms.map((term: string) => term.toLowerCase()).filter(Boolean);
+      if (terms.some((term: string) => normalized.includes(term))) {
+        synonymTokens.push(...group.terms.filter((term: string) => !normalized.includes(term.toLowerCase())));
+      }
+    }
+    // Base tokens keep their slots; alias/synonym expansions fill the rest.
+    const tokens = [...new Set([...baseTokens, ...aliasTokens, ...synonymTokens])].slice(0, 12);
 
     const rows = new Map<string, KnowledgeSearchRow>();
     const ftsTokens = tokens.filter((token) => token.length >= 3);
@@ -956,6 +976,69 @@ export class Repository {
       .where(and(eq(knowledgeTaxonomy.workspaceId, workspaceId), eq(knowledgeTaxonomy.id, id)))
       .get();
     return row ? toTaxonomyInfo(row) : null;
+  }
+
+  /** 同义词组：全局词级映射，检索时组内任一词命中查询即扩展为整组（见 searchKnowledgePaged）。 */
+  listSynonyms(workspaceId: string): SynonymGroupInfo[] {
+    return this.w.db
+      .select()
+      .from(knowledgeSynonyms)
+      .where(eq(knowledgeSynonyms.workspaceId, workspaceId))
+      .orderBy(desc(knowledgeSynonyms.updatedAt))
+      .all()
+      .map((row) => ({
+        id: row.id,
+        workspaceId: row.workspaceId,
+        terms: safeParseArray(row.termsJson) as string[],
+        updatedAt: row.updatedAt,
+      }));
+  }
+
+  createSynonym(input: { id: string; workspaceId: string; terms: string[] }): SynonymGroupInfo {
+    const timestamp = now();
+    this.w.db
+      .insert(knowledgeSynonyms)
+      .values({
+        id: input.id,
+        workspaceId: input.workspaceId,
+        termsJson: JSON.stringify(normalizeSynonymTerms(input.terms)),
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      })
+      .run();
+    return this.getSynonym(input.workspaceId, input.id)!;
+  }
+
+  getSynonym(workspaceId: string, id: string): SynonymGroupInfo | null {
+    const row = this.w.db
+      .select()
+      .from(knowledgeSynonyms)
+      .where(and(eq(knowledgeSynonyms.workspaceId, workspaceId), eq(knowledgeSynonyms.id, id)))
+      .get();
+    if (!row) return null;
+    return {
+      id: row.id,
+      workspaceId: row.workspaceId,
+      terms: safeParseArray(row.termsJson) as string[],
+      updatedAt: row.updatedAt,
+    };
+  }
+
+  updateSynonym(workspaceId: string, id: string, terms: string[]): SynonymGroupInfo {
+    this.w.db
+      .update(knowledgeSynonyms)
+      .set({ termsJson: JSON.stringify(normalizeSynonymTerms(terms)), updatedAt: now() })
+      .where(and(eq(knowledgeSynonyms.workspaceId, workspaceId), eq(knowledgeSynonyms.id, id)))
+      .run();
+    return this.getSynonym(workspaceId, id)!;
+  }
+
+  deleteSynonym(workspaceId: string, id: string): boolean {
+    const result = this.w.db
+      .delete(knowledgeSynonyms)
+      .where(and(eq(knowledgeSynonyms.workspaceId, workspaceId), eq(knowledgeSynonyms.id, id)))
+      .run();
+    return result.changes > 0;
   }
 
   createTaxonomy(input: {

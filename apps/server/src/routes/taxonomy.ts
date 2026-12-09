@@ -119,4 +119,69 @@ export function registerTaxonomyRoutes(deps: {
       return fail(reply, error instanceof NotFoundError ? 404 : 500, String(error));
     }
   });
+
+  // ---- 同义词组（全局词级映射，检索时组内任一词命中即扩展整组） ----
+
+  const parseTerms = (value: unknown): string[] | null => {
+    if (!Array.isArray(value)) return null;
+    const terms = [...new Set((value as unknown[]).map((term) => String(term).trim()).filter(Boolean))];
+    return terms.length >= 2 ? terms : null;
+  };
+
+  server.get("/api/admin/taxonomy/synonyms", async (request) => {
+    const wid = workspaceOf(request, config);
+    return repo.listSynonyms(wid);
+  });
+
+  server.post("/api/admin/taxonomy/synonyms", async (request, reply) => {
+    const wid = workspaceOf(request, config);
+    const terms = parseTerms((request.body as { terms?: unknown })?.terms);
+    if (!terms) return fail(reply, 400, "terms 必须是至少 2 个词的数组");
+    const created = repo.createSynonym({ id: randomUUID(), workspaceId: wid, terms });
+    repo.appendAudit({
+      workspaceId: wid,
+      userId: request.principal?.userId,
+      action: "taxonomy.synonym_create",
+      resourceType: "taxonomy",
+      resourceId: created.id,
+      detail: terms.join(" / "),
+    });
+    return created;
+  });
+
+  server.patch("/api/admin/taxonomy/synonyms/:id", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const wid = workspaceOf(request, config);
+    const terms = parseTerms((request.body as { terms?: unknown })?.terms);
+    if (!terms) return fail(reply, 400, "terms 必须是至少 2 个词的数组");
+    try {
+      const updated = repo.updateSynonym(wid, id, terms);
+      repo.appendAudit({
+        workspaceId: wid,
+        userId: request.principal?.userId,
+        action: "taxonomy.synonym_update",
+        resourceType: "taxonomy",
+        resourceId: id,
+        detail: terms.join(" / "),
+      });
+      return updated;
+    } catch (error) {
+      return fail(reply, error instanceof NotFoundError ? 404 : 500, String(error));
+    }
+  });
+
+  server.delete("/api/admin/taxonomy/synonyms/:id", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const wid = workspaceOf(request, config);
+    const deleted = repo.deleteSynonym(wid, id);
+    if (!deleted) return fail(reply, 404, `Synonym group ${id} not found`);
+    repo.appendAudit({
+      workspaceId: wid,
+      userId: request.principal?.userId,
+      action: "taxonomy.synonym_delete",
+      resourceType: "taxonomy",
+      resourceId: id,
+    });
+    return { deleted: true, id };
+  });
 }

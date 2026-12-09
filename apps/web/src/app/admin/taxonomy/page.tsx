@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Tags, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import type { TaxonomyInfo } from "@workbench/shared";
+import type { SynonymGroupInfo, TaxonomyInfo } from "@workbench/shared";
 import { apiClient } from "../../../lib/api.ts";
 import { queryKeys } from "../../../lib/query.ts";
 import { useConfirm } from "../../../components/ui/confirm-dialog.tsx";
@@ -204,7 +204,179 @@ export default function AdminTaxonomyPage() {
         )}
       </Card>
 
+      <SynonymSection />
+
       {dialog}
     </div>
+  );
+}
+
+/** 同义词组维护：全局词级映射（如 患者↔病人），检索时组内任一词命中即扩展整组。 */
+function SynonymSection() {
+  const queryClient = useQueryClient();
+  const { confirm, dialog } = useConfirm();
+  const [newTerms, setNewTerms] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTerms, setEditTerms] = useState("");
+
+  const synonymsQuery = useQuery({
+    queryKey: ["admin", "synonyms"],
+    queryFn: () => apiClient.admin.synonyms(),
+  });
+
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["admin", "synonyms"] });
+
+  const createMutation = useMutation({
+    mutationFn: (terms: string[]) => apiClient.admin.createSynonym(terms),
+    onSuccess: () => {
+      setNewTerms("");
+      void invalidate();
+      toast.success("已新增同义词组");
+    },
+    onError: (error) => toast.error(errorText(error)),
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: ({ id, terms }: { id: string; terms: string[] }) => apiClient.admin.updateSynonym(id, terms),
+    onSuccess: () => {
+      setEditingId(null);
+      void invalidate();
+      toast.success("已保存");
+    },
+    onError: (error) => toast.error(errorText(error)),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => apiClient.admin.deleteSynonym(id),
+    onSuccess: () => {
+      void invalidate();
+      toast.success("已删除");
+    },
+    onError: (error) => toast.error(errorText(error)),
+  });
+
+  const groups = synonymsQuery.data ?? [];
+
+  const remove = async (group: SynonymGroupInfo) => {
+    const ok = await confirm({
+      title: `删除同义词组「${group.terms.join(" / ")}」？`,
+      description: "删除后，该组词之间的自动扩展不再生效。",
+      confirmLabel: "删除",
+      destructive: true,
+    });
+    if (ok) deleteMutation.mutate(group.id);
+  };
+
+  return (
+    <Card className="p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-sm font-medium">同义词组</h2>
+        <Badge variant="secondary">{groups.length}</Badge>
+        <span className="text-[11px] text-muted-foreground">
+          一行一组等价词（如 患者,病人）。检索时组内任一词出现在提问里，其余词自动参与匹配，双向生效。
+        </span>
+      </div>
+
+      <form
+        className="mt-3 flex flex-wrap gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const terms = splitAliases(newTerms);
+          if (terms.length >= 2) createMutation.mutate(terms);
+          else toast.error("至少填 2 个等价词");
+        }}
+      >
+        <Input
+          placeholder="新增同义词组，逗号分隔，如：患者,病人"
+          value={newTerms}
+          onChange={(event) => setNewTerms(event.target.value)}
+          className="max-w-md"
+        />
+        <Button type="submit" disabled={createMutation.isPending}>
+          <Plus />
+          新增
+        </Button>
+      </form>
+
+      <div className="mt-3">
+        {synonymsQuery.isLoading ? (
+          <div className="grid gap-2">
+            {[0, 1].map((key) => (
+              <Skeleton key={key} className="h-9 w-full" />
+            ))}
+          </div>
+        ) : groups.length === 0 ? (
+          <p className="py-4 text-center text-xs text-muted-foreground">
+            还没有同义词组。例如添加「患者,病人」后，搜「患者 门诊」也能命中写「病人 门诊」的知识。
+          </p>
+        ) : (
+          <div className="divide-y divide-border">
+            {groups.map((group) => (
+              <div key={group.id} className="py-2.5">
+                {editingId === group.id ? (
+                  <div className="flex flex-wrap gap-2">
+                    <Input
+                      value={editTerms}
+                      onChange={(event) => setEditTerms(event.target.value)}
+                      className="max-w-md"
+                    />
+                    <div className="flex gap-1.5">
+                      <Button
+                        size="sm"
+                        disabled={updateMutation.isPending}
+                        onClick={() => {
+                          const terms = splitAliases(editTerms);
+                          if (terms.length >= 2) updateMutation.mutate({ id: group.id, terms });
+                          else toast.error("至少保留 2 个词");
+                        }}
+                      >
+                        保存
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => setEditingId(null)}>
+                        取消
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {group.terms.map((term) => (
+                        <span key={term} className="rounded-sm bg-muted px-1.5 py-0.5 text-xs">
+                          {term}
+                        </span>
+                      ))}
+                    </div>
+                    <div className="ml-auto flex gap-1.5">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setEditingId(group.id);
+                          setEditTerms(group.terms.join(", "));
+                        }}
+                      >
+                        <Pencil />
+                        编辑
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-destructive hover:text-destructive"
+                        onClick={() => void remove(group)}
+                      >
+                        <Trash2 />
+                        删除
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {dialog}
+    </Card>
   );
 }

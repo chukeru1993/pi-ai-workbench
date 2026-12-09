@@ -157,6 +157,12 @@ export function bootstrapSchema(sqlite: Database.Database): void {
     CREATE INDEX IF NOT EXISTS knowledge_feedback_workspace_idx ON knowledge_feedback(workspace_id);
     CREATE INDEX IF NOT EXISTS knowledge_feedback_playbook_idx ON knowledge_feedback(playbook_id);
 
+    CREATE TABLE IF NOT EXISTS knowledge_synonyms (
+      id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+      terms_json TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS knowledge_synonyms_workspace_idx ON knowledge_synonyms(workspace_id);
+
     CREATE TABLE IF NOT EXISTS knowledge_search_events (
       id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id),
       user_id TEXT, query TEXT NOT NULL, hit_count INTEGER NOT NULL,

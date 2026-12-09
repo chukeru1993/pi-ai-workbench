@@ -4,7 +4,7 @@ import type {
   AgentProfileInfo, AppAgentEvent, AuthMeInfo, CapabilityDetail, ExtensionDescriptor, SessionInfo,
   SkillDescriptor, TaskInfo, UploadInfo, UserInfo, WorkspaceInfo, SessionMessage, PlaybookInfo,
   KnowledgeEvidence, KnowledgeFeedbackResult, KnowledgeSearchHit, KnowledgeSimilarMatch,
-  KnowledgeStats, TaxonomyInfo, ToolCatalogEntry, MemberStats, AuditLogInfo,
+  KnowledgeStats, TaxonomyInfo, SynonymGroupInfo, ToolCatalogEntry, MemberStats, AuditLogInfo,
 } from "@workbench/shared";
 
 export interface OrphanItemView {
@@ -196,6 +196,13 @@ export const apiClient = {
       api<TaxonomyInfo>(`/admin/taxonomy/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
     deleteTaxonomy: (id: string) =>
       api<{ deleted: boolean; id: string }>(`/admin/taxonomy/${id}`, { method: "DELETE" }),
+    synonyms: () => api<SynonymGroupInfo[]>("/admin/taxonomy/synonyms"),
+    createSynonym: (terms: string[]) =>
+      api<SynonymGroupInfo>("/admin/taxonomy/synonyms", { method: "POST", body: JSON.stringify({ terms }) }),
+    updateSynonym: (id: string, terms: string[]) =>
+      api<SynonymGroupInfo>(`/admin/taxonomy/synonyms/${id}`, { method: "PATCH", body: JSON.stringify({ terms }) }),
+    deleteSynonym: (id: string) =>
+      api<{ deleted: boolean; id: string }>(`/admin/taxonomy/synonyms/${id}`, { method: "DELETE" }),
   },
   playbooks: {
     create: (sessionId: string, input: PlaybookInput, evidence?: KnowledgeEvidence) =>

@@ -247,6 +247,21 @@ export const knowledgeTaxonomy = sqliteTable(
   ],
 );
 
+/** Global synonym groups (e.g. 患者↔病人) maintained on the taxonomy page; the
+ * retrieval pipeline expands any matching term into the whole group. */
+export const knowledgeSynonyms = sqliteTable(
+  "knowledge_synonyms",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id),
+    /** Equivalent terms, JSON array with ≥2 entries (e.g. ["患者","病人"]). */
+    termsJson: text("terms_json").notNull().default("[]"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [index("knowledge_synonyms_workspace_idx").on(table.workspaceId)],
+);
+
 /** Ops feedback on a published knowledge entry (Phase 3). */
 export const knowledgeFeedback = sqliteTable(
   "knowledge_feedback",
