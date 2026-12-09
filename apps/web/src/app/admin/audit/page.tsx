@@ -20,6 +20,7 @@ const ACTION_GROUPS: Array<{ value: string; label: string }> = [
   { value: "playbook", label: "知识" },
   { value: "capability", label: "能力" },
   { value: "extension", label: "Extension" },
+  { value: "skill", label: "Skill" },
   { value: "maintenance", label: "数据维护" },
 ];
 
@@ -28,6 +29,7 @@ const RESOURCE_LABEL: Record<string, string> = {
   task: "任务",
   playbook: "知识条目",
   capability: "能力",
+  skill: "Skill",
   user: "用户",
   upload: "附件",
   extension: "Extension",
@@ -58,6 +60,8 @@ function localizeAction(action: string): string {
     "capability.delete": "删除能力",
     "extension.enable": "启用 Extension",
     "extension.disable": "停用 Extension",
+    "skill.create": "新建 Skill",
+    "skill.update": "编辑 Skill",
     "maintenance.cleanup": "清理孤儿文件",
     "maintenance.backup": "数据备份",
     "upload.create": "上传附件",

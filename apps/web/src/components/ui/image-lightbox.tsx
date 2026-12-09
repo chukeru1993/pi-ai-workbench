@@ -20,7 +20,7 @@ export function ImageLightbox({
 }) {
   return (
     <Dialog open={Boolean(preview)} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-5xl bg-card p-2">
+      <DialogContent className="w-[96vw] max-w-[1700px] bg-card p-2">
         <DialogHeader>
           <DialogTitle className="sr-only">查看图片</DialogTitle>
         </DialogHeader>
@@ -28,7 +28,7 @@ export function ImageLightbox({
           <img
             src={preview.src}
             alt={preview.alt ?? ""}
-            className="max-h-[80vh] w-full rounded object-contain"
+            className="mx-auto max-h-[88vh] w-full rounded object-contain"
           />
         )}
       </DialogContent>

@@ -58,11 +58,12 @@ export interface CapabilityDetail extends CapabilityInfo {
   profile: AgentProfileInfo | null;
 }
 
-/** Read-only skill inventory entry (server-maintained files). */
+/** Skill inventory entry (server-maintained files). */
 export interface SkillDescriptor {
   name: string;
   description: string;
-  dir: string;
+  /** Stable folder name under resources/skills. */
+  folder: string;
   referencedBy: string[];
 }
 

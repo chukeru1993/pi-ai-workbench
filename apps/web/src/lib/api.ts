@@ -151,6 +151,18 @@ export const apiClient = {
     deleteCapability: (id: string) =>
       api<{ deleted: boolean }>(`/admin/capabilities/${id}`, { method: "DELETE" }),
     skills: () => api<SkillDescriptor[]>("/admin/skills"),
+    skillFile: (folder: string) =>
+      api<{ folder: string; name: string; content: string }>(`/admin/skills/${encodeURIComponent(folder)}/file`),
+    createSkill: (content: string) =>
+      api<{ folder: string; name: string }>("/admin/skills", {
+        method: "POST",
+        body: JSON.stringify({ content }),
+      }),
+    updateSkill: (folder: string, content: string) =>
+      api<{ folder: string; name: string }>(`/admin/skills/${encodeURIComponent(folder)}/file`, {
+        method: "PUT",
+        body: JSON.stringify({ content }),
+      }),
     playbooks: (status?: string) => api<PlaybookInfo[]>(`/admin/playbooks${status ? `?status=${status}` : ""}`),
     searchPlaybooks: (input: { q: string; limit?: number }) => {
       const params = new URLSearchParams();

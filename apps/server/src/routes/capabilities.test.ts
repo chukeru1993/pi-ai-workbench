@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../app.ts";
@@ -53,8 +53,12 @@ describe("Capability cards (M2)", () => {
       dbFile: join(dir, "test.db"),
       sessionRoot: join(dir, "sessions"),
       workspaceRoot: join(dir, "workspaces"),
+      skillsRoot: join(dir, "resources", "skills"),
       authPath: join(dir, "secure/auth.json"),
     };
+    const researchDir = join(config.skillsRoot, "research");
+    mkdirSync(researchDir, { recursive: true });
+    writeFileSync(join(researchDir, "SKILL.md"), "---\nname: research\ndescription: 研究\n---\n\n# Research\n");
     const database = createDatabase({ file: config.dbFile });
     runtime = new StubRuntime();
     instance = await createApp({ config, database, runtime });
@@ -189,6 +193,59 @@ describe("Capability cards (M2)", () => {
     expect(deleted.statusCode).toBe(200);
     const list = await instance.app.inject({ method: "GET", url: "/api/admin/capabilities", headers: admin() });
     expect(list.json()).toEqual([]);
+  });
+
+  it("admin creates, reads and updates SKILL.md; members are blocked", async () => {
+    const draft = "---\nname: demo-skill\ndescription: 演示\n---\n\n# Demo\n";
+    const created = await instance.app.inject({
+      method: "POST",
+      url: "/api/admin/skills",
+      headers: admin(),
+      payload: { content: draft },
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toEqual({ folder: "demo-skill", name: "demo-skill" });
+
+    const read = await instance.app.inject({ method: "GET", url: "/api/admin/skills/demo-skill/file", headers: admin() });
+    expect(read.json().content).toContain("# Demo");
+
+    const updatedContent = "---\nname: demo-skill\ndescription: 新描述\n---\n\n# Demo v2\n";
+    const updated = await instance.app.inject({
+      method: "PUT",
+      url: "/api/admin/skills/demo-skill/file",
+      headers: admin(),
+      payload: { content: updatedContent },
+    });
+    expect(updated.statusCode).toBe(200);
+    const readAfter = await instance.app.inject({ method: "GET", url: "/api/admin/skills/demo-skill/file", headers: admin() });
+    expect(readAfter.json().content).toContain("# Demo v2");
+
+    const duplicate = await instance.app.inject({
+      method: "POST",
+      url: "/api/admin/skills",
+      headers: admin(),
+      payload: { content: draft },
+    });
+    expect(duplicate.statusCode).toBe(409);
+
+    const missingFrontmatter = await instance.app.inject({
+      method: "POST",
+      url: "/api/admin/skills",
+      headers: admin(),
+      payload: { content: "# 没有 frontmatter" },
+    });
+    expect(missingFrontmatter.statusCode).toBe(400);
+
+    const badFolder = await instance.app.inject({ method: "GET", url: "/api/admin/skills/Bad_Name/file", headers: admin() });
+    expect(badFolder.statusCode).toBe(400);
+
+    const memberCreate = await instance.app.inject({
+      method: "POST",
+      url: "/api/admin/skills",
+      headers: member(),
+      payload: { content: draft },
+    });
+    expect(memberCreate.statusCode).toBe(403);
   });
 
   it("members cannot manage capabilities", async () => {

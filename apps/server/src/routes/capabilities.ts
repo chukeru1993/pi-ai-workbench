@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -46,9 +46,9 @@ function workspaceOf(request: FastifyRequest, config: ServerConfig): string {
 }
 
 /** Skill names actually present under resources/skills (frontmatter name wins). */
-export function discoverSkillNames(root: string): Array<{ name: string; description: string; dir: string }> {
+export function discoverSkillNames(root: string): Array<{ name: string; description: string; dir: string; folder: string }> {
   if (!existsSync(root)) return [];
-  const result: Array<{ name: string; description: string; dir: string }> = [];
+  const result: Array<{ name: string; description: string; dir: string; folder: string }> = [];
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
     const skillFile = join(root, entry.name, "SKILL.md");
@@ -57,9 +57,20 @@ export function discoverSkillNames(root: string): Array<{ name: string; descript
     const frontmatter = text.match(/^---\s*\n([\s\S]*?)\n---/)?.[1] ?? "";
     const name = frontmatter.match(/^name:\s*(.+)$/m)?.[1]?.trim() ?? entry.name;
     const description = frontmatter.match(/^description:\s*(.+)$/m)?.[1]?.trim() ?? "";
-    result.push({ name, description, dir: join(root, entry.name) });
+    result.push({ name, description, dir: join(root, entry.name), folder: entry.name });
   }
   return result;
+}
+
+const SKILL_EDIT_MAX = 512 * 1024;
+const SKILL_FOLDER_RE = /^[a-z0-9][a-z0-9-]{1,63}$/;
+
+function parseSkillFrontmatter(content: string): { name: string; description: string } | null {
+  const block = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1];
+  if (!block) return null;
+  const name = block.match(/^name:\s*(.+)$/m)?.[1]?.trim() ?? "";
+  const description = block.match(/^description:\s*(.+)$/m)?.[1]?.trim() ?? "";
+  return name && description ? { name, description } : null;
 }
 
 /** Publish gate: every referenced skill and tool must exist, and the model needs credentials. */
@@ -191,16 +202,81 @@ export function registerCapabilityRoutes({ server, config, database, credentials
     return { deleted: true, id };
   });
 
-  // Read-only skill inventory with capability reference counts (Q6: file-maintained).
+  // Skill inventory + SKILL.md maintenance (files under resources/skills).
   server.get("/api/admin/skills", async (request) => {
     const wid = workspaceOf(request, config);
     const caps = repo.listCapabilities(wid);
     return discoverSkillNames(config.skillsRoot).map((skill) => ({
-      ...skill,
+      name: skill.name,
+      description: skill.description,
+      folder: skill.folder,
       referencedBy: caps
         .filter((capability) => repo.getAgentProfile(wid, capability.profileId)?.skills.includes(skill.name))
         .map((capability) => capability.name),
     }));
+  });
+
+  server.get("/api/admin/skills/:folder/file", async (request, reply) => {
+    const { folder } = request.params as { folder: string };
+    if (!SKILL_FOLDER_RE.test(folder)) return fail(reply, 400, "非法 Skill 目录名");
+    const file = join(config.skillsRoot, folder, "SKILL.md");
+    if (!existsSync(file)) return fail(reply, 404, `Skill ${folder} 不存在`);
+    const content = readFileSync(file, "utf-8");
+    return { folder, name: parseSkillFrontmatter(content)?.name ?? folder, content };
+  });
+
+  server.post("/api/admin/skills", { bodyLimit: SKILL_EDIT_MAX * 2 }, async (request, reply) => {
+    const wid = workspaceOf(request, config);
+    const content = (request.body as { content?: string })?.content?.replace(/^\uFEFF/, "");
+    if (!content?.trim()) return fail(reply, 400, "content is required");
+    if (Buffer.byteLength(content, "utf8") > SKILL_EDIT_MAX) return fail(reply, 400, "SKILL.md 超过 512KB 上限");
+    const meta = parseSkillFrontmatter(content);
+    if (!meta) return fail(reply, 400, "SKILL.md 需要 YAML frontmatter 且包含 name 与 description");
+    if (!SKILL_FOLDER_RE.test(meta.name)) {
+      return fail(reply, 400, "name 只能使用小写字母、数字、连字符（2-64 位）");
+    }
+    const dir = join(config.skillsRoot, meta.name);
+    if (existsSync(dir)) return fail(reply, 409, `Skill ${meta.name} 已存在`);
+    try {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "SKILL.md"), content, "utf8");
+    } catch (error) {
+      return fail(reply, 500, `写入失败：${String(error)}`);
+    }
+    repo.appendAudit({
+      workspaceId: wid,
+      userId: request.principal?.userId,
+      action: "skill.create",
+      resourceType: "skill",
+      resourceId: meta.name,
+    });
+    return reply.status(201).send({ folder: meta.name, name: meta.name });
+  });
+
+  server.put("/api/admin/skills/:folder/file", { bodyLimit: SKILL_EDIT_MAX * 2 }, async (request, reply) => {
+    const { folder } = request.params as { folder: string };
+    if (!SKILL_FOLDER_RE.test(folder)) return fail(reply, 400, "非法 Skill 目录名");
+    const file = join(config.skillsRoot, folder, "SKILL.md");
+    if (!existsSync(file)) return fail(reply, 404, `Skill ${folder} 不存在`);
+    const content = (request.body as { content?: string })?.content?.replace(/^\uFEFF/, "");
+    if (!content?.trim()) return fail(reply, 400, "content is required");
+    if (Buffer.byteLength(content, "utf8") > SKILL_EDIT_MAX) return fail(reply, 400, "SKILL.md 超过 512KB 上限");
+    const meta = parseSkillFrontmatter(content);
+    if (!meta) return fail(reply, 400, "SKILL.md 需要 YAML frontmatter 且包含 name 与 description");
+    if (meta.name !== folder) return fail(reply, 400, "frontmatter name 必须与目录名一致");
+    try {
+      writeFileSync(file, content, "utf8");
+    } catch (error) {
+      return fail(reply, 500, `写入失败：${String(error)}`);
+    }
+    repo.appendAudit({
+      workspaceId: workspaceOf(request, config),
+      userId: request.principal?.userId,
+      action: "skill.update",
+      resourceType: "skill",
+      resourceId: folder,
+    });
+    return { folder, name: meta.name };
   });
 }
 

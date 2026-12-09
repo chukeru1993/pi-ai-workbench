@@ -1,6 +1,6 @@
 {
   "name": "@workbench/web",
-  "version": "0.5.3",
+  "version": "0.6.0",
   "private": true,
   "scripts": {
     "dev": "node ../../scripts/next-env.mjs dev --port 3000",
@@ -15,6 +15,8 @@
     "@radix-ui/react-label": "^2.1.17",
     "@radix-ui/react-slot": "^1.5.0",
     "@tanstack/react-query": "^5.108.4",
+    "@uiw/react-markdown-preview": "5.2.1",
+    "@uiw/react-md-editor": "4.2.6",
     "@workbench/shared": "workspace:*",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -23,6 +25,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "^10.1.0",
+    "remark-frontmatter": "5.0.0",
     "remark-gfm": "^4.0.1",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.3"

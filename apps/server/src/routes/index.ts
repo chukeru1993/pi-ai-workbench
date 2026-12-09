@@ -48,6 +48,25 @@ function actorId(request: FastifyRequest): string | null {
   return request.principal?.userId ?? null;
 }
 
+/** 首条消息自动生成会话名：取第一行、去掉客套前缀，最多 20 字。 */
+const SESSION_TITLE_MAX = 20;
+function deriveSessionTitle(text: string): string | null {
+  const lines = text.split(/\r?\n/).map((part) => part.trim()).filter(Boolean);
+  const line = lines.find((part) => !/^(你好|您好|hi|hello|在吗|在么)[！!。.\s]*$/iu.test(part)) ?? lines[0] ?? "";
+  let title = line
+    .replace(/^#{1,6}\s*/, "")
+    .replace(/^[>*\-•\s]+/, "")
+    .trim();
+  const prefixes = /^(你好|您好|请问|请|麻烦|帮我|帮忙|我想|需要你|能否|可以)[，,。！!：:\s]*/u;
+  while (prefixes.test(title)) title = title.replace(prefixes, "").trim();
+  title = title.replace(/[。！？!?；;：:，,、\s]+$/u, "").trim();
+  if (!title) title = line.replace(/[。！？!?；;：:，,、\s]+$/u, "").trim();
+  if ([...title].length < 2) return null;
+  const chars = [...title];
+  const truncated = chars.length > SESSION_TITLE_MAX ? `${chars.slice(0, SESSION_TITLE_MAX - 1).join("")}…` : title;
+  return truncated.replace(/[的了吗呢啊呀哦]+$/u, "").trim() || truncated;
+}
+
 function workspaceDir(config: ServerConfig, workspaceId: string): string {
   const dir = `${config.workspaceRoot}/${workspaceId}`;
   mkdirSync(dir, { recursive: true });
@@ -318,7 +337,8 @@ export function registerRoutes({ server, config, database, runtime, eventBus, ex
     const body = request.body as { text?: string; uploadIds?: string[] };
     if (!body?.text) return fail(reply, 400, "text is required");
     try {
-      if (!canAccessSession(request, repo.getSession(wid, sid))) return fail(reply, 404, `Session ${sid} not found`);
+      const session = repo.getSession(wid, sid);
+      if (!canAccessSession(request, session)) return fail(reply, 404, `Session ${sid} not found`);
       // M3: attachments owned by the caller and bound to this session.
       const images: Array<{ data: string; mimeType: string }> = [];
       const textPaths: string[] = [];
@@ -339,6 +359,15 @@ export function registerRoutes({ server, config, database, runtime, eventBus, ex
         ? `${body.text}\n\n[附件文件] 请用 read 工具读取以下路径并结合问题分析：\n${textPaths.map((path) => `- ${path}`).join("\n")}`
         : body.text;
       await ensureLive(wid, sid, repo, runtime, config, eventBus);
+      const firstMessage = !repo.listTasks(wid, sid).some((task) => task.kind === "agent_message");
+      if (firstMessage && !body.text.startsWith("请把本次排查沉淀")) {
+        const capabilityName = session.capabilityId ? repo.getCapability(session.capabilityId)?.name ?? null : null;
+        // 只在默认名（空或能力名）时自动命名，保留用户手动改名。
+        if (!session.name || session.name === capabilityName) {
+          const title = deriveSessionTitle(body.text);
+          if (title) repo.updateSession(wid, sid, { name: title });
+        }
+      }
       const task = repo.createTask({ id: randomUUID(), workspaceId: wid, sessionId: sid, kind: "agent_message", input: body.text });
       repo.updateTask(wid, task.id, "running");
       repo.updateSession(wid, sid, { status: "running" });

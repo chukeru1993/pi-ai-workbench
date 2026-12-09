@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.6.0] - 2026-12-09
+
+### Added
+
+- **会话自动命名**：首条用户消息发送后，服务端按消息首行自动生成不超过 20 字的会话名（去掉「请/帮我」等客套前缀）；手动改过名的会话不覆盖，「沉淀方案」触发消息不参与命名。
+- **Skill 在线维护**：管理后台「Skill 管理」支持新建、导入单个 Markdown、编辑并保存 `resources/skills/<name>/SKILL.md`；新增 `GET/PUT /api/admin/skills/:folder/file` 与 `POST /api/admin/skills`，校验 YAML frontmatter（name/description、name 与目录一致、512KB 上限），写入 `skill.create` / `skill.update` 审计；列表新增编辑入口与目录字段。
+- **可复用 Markdown 编辑器**：新增 `components/ui/markdown-editor.tsx`，基于 `@uiw/react-md-editor`（编辑 + 实时预览、工具栏、预览隐藏 frontmatter）；Skill 弹窗通过 `next/dynamic` 懒加载，`/admin/skills` 首屏 JS 从 509KB 降至 139KB。
+
+### Changed
+
+- **Skill 编辑弹窗与图片灯箱放大**：Skill 编辑弹窗最大宽度提升到 1500px、编辑区高度 600px；知识库/知识审核/聊天图片灯箱最大宽度 1700px、图片最高 88vh。
+- 审计筛选新增 Skill 分组，资源列显示 Skill。
+
 ## [0.5.3] - 2026-12-09
 
 ### Added

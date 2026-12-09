@@ -156,6 +156,44 @@ describe("Server API (vertical flow)", () => {
     expect(missing.statusCode).toBe(404);
   });
 
+  it("auto-names a session from the first message and keeps later/manual names", async () => {
+    const created = await instance.app.inject({ method: "POST", url: "/api/workspaces/default/sessions", payload: {} });
+    const sid = created.json<{ id: string }>().id;
+
+    await instance.app.inject({
+      method: "POST",
+      url: `/api/workspaces/default/sessions/${sid}/messages`,
+      payload: { text: "请帮我排查患者登记保存报对象名无效（208）的问题" },
+    });
+    const named = await instance.app.inject({ method: "GET", url: `/api/workspaces/default/sessions/${sid}` });
+    const firstName = named.json<{ name: string | null }>().name;
+    expect(firstName).toContain("患者登记");
+    expect([...(firstName ?? "")].length).toBeLessThanOrEqual(20);
+
+    await instance.app.inject({
+      method: "POST",
+      url: `/api/workspaces/default/sessions/${sid}/messages`,
+      payload: { text: "再问一个完全不同的问题" },
+    });
+    const afterSecond = await instance.app.inject({ method: "GET", url: `/api/workspaces/default/sessions/${sid}` });
+    expect(afterSecond.json().name).toBe(firstName);
+
+    const manual = await instance.app.inject({ method: "POST", url: "/api/workspaces/default/sessions", payload: {} });
+    const manualId = manual.json<{ id: string }>().id;
+    await instance.app.inject({
+      method: "PATCH",
+      url: `/api/workspaces/default/sessions/${manualId}`,
+      payload: { name: "手动命名" },
+    });
+    await instance.app.inject({
+      method: "POST",
+      url: `/api/workspaces/default/sessions/${manualId}/messages`,
+      payload: { text: "这是一个应该被忽略的首条消息" },
+    });
+    const manualAfter = await instance.app.inject({ method: "GET", url: `/api/workspaces/default/sessions/${manualId}` });
+    expect(manualAfter.json().name).toBe("手动命名");
+  });
+
   it("isolates sessions across workspaces", async () => {
     const as = (wid: string) => ({ headers: { "x-workspace-id": wid } });
     await instance.app.inject({ method: "POST", url: "/api/workspaces", payload: { id: "team-a", name: "Team A" } });

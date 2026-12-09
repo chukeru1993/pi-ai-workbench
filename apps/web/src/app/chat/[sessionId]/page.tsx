@@ -181,7 +181,12 @@ function ChatRoom() {
   const sendMutation = useMutation({
     mutationFn: (payload: { text: string; uploadIds: string[] }) =>
       apiClient.send(sessionId, payload.text, payload.uploadIds.length > 0 ? payload.uploadIds : undefined),
-    onSuccess: () => setPending([]),
+    onSuccess: () => {
+      setPending([]);
+      // 首条消息后服务端可能自动命名会话，立即刷新侧栏与页头。
+      void queryClient.invalidateQueries({ queryKey: queryKeys.sessions });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.session(sessionId) });
+    },
     onError: (err) => reportError(errorText(err)),
   });
 
