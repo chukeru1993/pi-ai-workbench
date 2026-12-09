@@ -1,11 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
-import { ArrowUp, FileText, Loader2, MessageSquarePlus, Paperclip, Square, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, FileText, Loader2, MessageSquarePlus, Paperclip, Square, X } from "lucide-react";
 import type { UploadInfo } from "@workbench/shared";
 import { apiClient } from "../../lib/api.ts";
 import { Button } from "../ui/button.tsx";
-import { Combobox } from "../ui/combobox.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../ui/dropdown-menu.tsx";
 import {
   Dialog,
   DialogContent,
@@ -202,22 +207,30 @@ export function Composer({
             </Button>
           )}
           {thinkingLevel && onThinkingLevelChange && thinkingLevel.available.length > 0 && (
-            <div
-              className="ml-1 flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground"
-              title="思考强度：决定模型推理投入的档位，对下一条消息生效"
-            >
-              思考强度
-              <Combobox
-                className="h-6 w-auto px-2 text-[11px]"
-                value={thinkingLevel.level}
-                onChange={onThinkingLevelChange}
-                disabled={disabled}
-                options={thinkingLevel.available.map((level) => ({
-                  value: level,
-                  label: THINKING_LEVEL_LABEL[level] ?? level,
-                }))}
-              />
-            </div>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  className="flex h-9 shrink-0 items-center gap-1 rounded-md px-2 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+                  title="思考强度：决定模型推理投入的档位，对下一条消息生效"
+                >
+                  思考强度
+                  <span className="font-medium text-foreground">
+                    {THINKING_LEVEL_LABEL[thinkingLevel.level] ?? thinkingLevel.level}
+                  </span>
+                  <ChevronDown className="size-3" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-28">
+                {thinkingLevel.available.map((level) => (
+                  <DropdownMenuItem key={level} onSelect={() => onThinkingLevelChange(level)}>
+                    {THINKING_LEVEL_LABEL[level] ?? level}
+                    {level === thinkingLevel.level && <Check className="ml-auto size-3.5" />}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
         </div>
 

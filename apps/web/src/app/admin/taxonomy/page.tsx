@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Plus, Tags, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Pencil, Plus, Search, Tags, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { SynonymGroupInfo, TaxonomyInfo } from "@workbench/shared";
 import { apiClient } from "../../../lib/api.ts";
@@ -20,6 +20,8 @@ const splitAliases = (value: string): string[] => [
   ...new Set(value.split(/[,，、\s]+/).map((item) => item.trim()).filter(Boolean)),
 ];
 
+const PAGE_SIZE = 8;
+
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export default function AdminTaxonomyPage() {
@@ -31,6 +33,8 @@ export default function AdminTaxonomyPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const [editAliases, setEditAliases] = useState("");
+  const [keyword, setKeyword] = useState("");
+  const [page, setPage] = useState(0);
 
   const itemsQuery = useQuery({
     queryKey: queryKeys.admin.taxonomy(type),
@@ -44,6 +48,8 @@ export default function AdminTaxonomyPage() {
     onSuccess: () => {
       setName("");
       setAliases("");
+      setKeyword("");
+      setPage(0);
       void invalidate();
       toast.success("已新增分类");
     },
@@ -72,6 +78,17 @@ export default function AdminTaxonomyPage() {
 
   const items = itemsQuery.data ?? [];
   const currentTypeLabel = type === "product" ? "产品/业务线" : "问题类型";
+  const keywordText = keyword.trim().toLowerCase();
+  const filteredItems = keywordText
+    ? items.filter(
+        (item) =>
+          item.name.toLowerCase().includes(keywordText) ||
+          item.aliases.some((alias) => alias.toLowerCase().includes(keywordText)),
+      )
+    : items;
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages - 1);
+  const pagedItems = filteredItems.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
 
   const startEdit = (item: TaxonomyInfo) => {
     setEditingId(item.id);
@@ -93,118 +110,173 @@ export default function AdminTaxonomyPage() {
     <div className="mx-auto grid w-full max-w-[1600px] gap-5">
 <PageHeader title="知识分类" description={`${currentTypeLabel}用于归档归类和检索过滤；别名用于无 embedding 时的关键词扩展。`} />
 
-      <Card className="p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-md border border-border p-0.5">
-            {(["product", "category"] as const).map((item) => (
-              <button
-                key={item}
-                type="button"
-                className={
-                  type === item
-                    ? "rounded bg-muted px-3 py-1 text-xs font-medium"
-                    : "rounded px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/60"
-                }
-                onClick={() => {
-                  setType(item);
-                  setEditingId(null);
-                }}
-              >
-                {item === "product" ? "产品/业务线" : "问题类型"}
-              </button>
-            ))}
-          </div>
-          <Badge variant="secondary">{items.length}</Badge>
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:items-start">
+        <div className="grid min-w-0 gap-5">
+          <Card className="p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-md border border-border p-0.5">
+                {(["product", "category"] as const).map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    className={
+                      type === item
+                        ? "rounded bg-muted px-3 py-1 text-xs font-medium"
+                        : "rounded px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/60"
+                    }
+                    onClick={() => {
+                      setType(item);
+                      setEditingId(null);
+                      setKeyword("");
+                      setPage(0);
+                    }}
+                  >
+                    {item === "product" ? "产品/业务线" : "问题类型"}
+                  </button>
+                ))}
+              </div>
+              <Badge variant="secondary">{items.length}</Badge>
+            </div>
+
+            <form
+              className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_auto]"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (name.trim()) createMutation.mutate();
+              }}
+            >
+              <Input
+                placeholder={type === "product" ? "新增产品，如 HIS-住院" : "新增问题类型，如 数据库对象缺失"}
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+              />
+              <Input
+                placeholder="别名，逗号分隔（可选）"
+                value={aliases}
+                onChange={(event) => setAliases(event.target.value)}
+              />
+              <Button type="submit" disabled={createMutation.isPending || !name.trim()}>
+                <Plus />
+                新增
+              </Button>
+            </form>
+          </Card>
+
+          <Card className="p-4">
+            {items.length > 0 && (
+              <div className="relative mb-3 max-w-xs">
+                <Search className="absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  className="h-8 pl-7 text-xs"
+                  placeholder={`搜索${currentTypeLabel}名称或别名`}
+                  value={keyword}
+                  onChange={(event) => {
+                    setKeyword(event.target.value);
+                    setPage(0);
+                  }}
+                />
+              </div>
+            )}
+            {itemsQuery.isLoading ? (
+              <div className="grid gap-2">
+                {[0, 1, 2].map((key) => (
+                  <Skeleton key={key} className="h-9 w-full" />
+                ))}
+              </div>
+            ) : items.length === 0 ? (
+              <EmptyState
+                icon={<Tags className="size-5" />}
+                title={`暂无${currentTypeLabel}`}
+                description="在上方输入名称后点「新增」。"
+              />
+            ) : filteredItems.length === 0 ? (
+              <EmptyState
+                icon={<Search className="size-5" />}
+                title="没有匹配的分类"
+                description="换个关键词试试，或清空搜索。"
+              />
+            ) : (
+              <>
+                <div className="divide-y divide-border">
+                  {pagedItems.map((item) => (
+                    <div key={item.id} className="py-2.5">
+                      {editingId === item.id ? (
+                        <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                          <Input value={editName} onChange={(event) => setEditName(event.target.value)} />
+                          <Input value={editAliases} onChange={(event) => setEditAliases(event.target.value)} />
+                          <div className="flex gap-1.5">
+                            <Button
+                              size="sm"
+                              disabled={updateMutation.isPending || !editName.trim()}
+                              onClick={() => updateMutation.mutate({ id: item.id, nextName: editName, nextAliases: editAliases })}
+                            >
+                              保存
+                            </Button>
+                            <Button size="sm" variant="outline" onClick={() => setEditingId(null)}>
+                              取消
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <strong className="text-sm">{item.name}</strong>
+                          <span className="text-[11px] text-muted-foreground">
+                            {item.aliases.length ? `别名：${item.aliases.join(" / ")}` : "无别名"}
+                          </span>
+                          <div className="ml-auto flex gap-1.5">
+                            <Button variant="outline" size="sm" onClick={() => startEdit(item)}>
+                              <Pencil />
+                              编辑
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="text-destructive hover:text-destructive"
+                              onClick={() => void remove(item)}
+                            >
+                              <Trash2 />
+                              删除
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-3 flex items-center justify-between border-t border-border pt-3 text-xs text-muted-foreground">
+                  <span>
+                    共 {filteredItems.length} 条 · 第 {currentPage + 1} / {totalPages} 页
+                  </span>
+                  <div className="flex gap-1.5">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setPage(currentPage - 1)}
+                      disabled={currentPage === 0}
+                    >
+                      <ChevronLeft />
+                      上一页
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setPage(currentPage + 1)}
+                      disabled={currentPage >= totalPages - 1}
+                    >
+                      下一页
+                      <ChevronRight />
+                    </Button>
+                  </div>
+                </div>
+              </>
+            )}
+          </Card>
         </div>
 
-        <form
-          className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_auto]"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (name.trim()) createMutation.mutate();
-          }}
-        >
-          <Input
-            placeholder={type === "product" ? "新增产品，如 HIS-住院" : "新增问题类型，如 数据库对象缺失"}
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-          />
-          <Input
-            placeholder="别名，逗号分隔（可选）"
-            value={aliases}
-            onChange={(event) => setAliases(event.target.value)}
-          />
-          <Button type="submit" disabled={createMutation.isPending || !name.trim()}>
-            <Plus />
-            新增
-          </Button>
-        </form>
-      </Card>
-
-      <Card className="p-4">
-        {itemsQuery.isLoading ? (
-          <div className="grid gap-2">
-            {[0, 1, 2].map((key) => (
-              <Skeleton key={key} className="h-9 w-full" />
-            ))}
-          </div>
-        ) : items.length === 0 ? (
-          <EmptyState
-            icon={<Tags className="size-5" />}
-            title={`暂无${currentTypeLabel}`}
-            description="在上方输入名称后点「新增」。"
-          />
-        ) : (
-          <div className="divide-y divide-border">
-            {items.map((item) => (
-              <div key={item.id} className="py-2.5">
-                {editingId === item.id ? (
-                  <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
-                    <Input value={editName} onChange={(event) => setEditName(event.target.value)} />
-                    <Input value={editAliases} onChange={(event) => setEditAliases(event.target.value)} />
-                    <div className="flex gap-1.5">
-                      <Button
-                        size="sm"
-                        disabled={updateMutation.isPending || !editName.trim()}
-                        onClick={() => updateMutation.mutate({ id: item.id, nextName: editName, nextAliases: editAliases })}
-                      >
-                        保存
-                      </Button>
-                      <Button size="sm" variant="outline" onClick={() => setEditingId(null)}>
-                        取消
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <strong className="text-sm">{item.name}</strong>
-                    <span className="text-[11px] text-muted-foreground">
-                      {item.aliases.length ? `别名：${item.aliases.join(" / ")}` : "无别名"}
-                    </span>
-                    <div className="ml-auto flex gap-1.5">
-                      <Button variant="outline" size="sm" onClick={() => startEdit(item)}>
-                        <Pencil />
-                        编辑
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-destructive hover:text-destructive"
-                        onClick={() => void remove(item)}
-                      >
-                        <Trash2 />
-                        删除
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </Card>
-
-      <SynonymSection />
+        <div className="min-w-0">
+          <SynonymSection />
+        </div>
+      </div>
 
       {dialog}
     </div>
@@ -218,6 +290,8 @@ function SynonymSection() {
   const [newTerms, setNewTerms] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTerms, setEditTerms] = useState("");
+  const [keyword, setKeyword] = useState("");
+  const [page, setPage] = useState(0);
 
   const synonymsQuery = useQuery({
     queryKey: ["admin", "synonyms"],
@@ -230,6 +304,8 @@ function SynonymSection() {
     mutationFn: (terms: string[]) => apiClient.admin.createSynonym(terms),
     onSuccess: () => {
       setNewTerms("");
+      setKeyword("");
+      setPage(0);
       void invalidate();
       toast.success("已新增同义词组");
     },
@@ -256,6 +332,13 @@ function SynonymSection() {
   });
 
   const groups = synonymsQuery.data ?? [];
+  const keywordText = keyword.trim().toLowerCase();
+  const filteredGroups = keywordText
+    ? groups.filter((group) => group.terms.some((term) => term.toLowerCase().includes(keywordText)))
+    : groups;
+  const totalPages = Math.max(1, Math.ceil(filteredGroups.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages - 1);
+  const pagedGroups = filteredGroups.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
 
   const remove = async (group: SynonymGroupInfo) => {
     const ok = await confirm({
@@ -298,6 +381,21 @@ function SynonymSection() {
         </Button>
       </form>
 
+      {groups.length > 0 && (
+        <div className="relative mt-3 max-w-md">
+          <Search className="absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            className="h-8 pl-7 text-xs"
+            placeholder="搜索同义词"
+            value={keyword}
+            onChange={(event) => {
+              setKeyword(event.target.value);
+              setPage(0);
+            }}
+          />
+        </div>
+      )}
+
       <div className="mt-3">
         {synonymsQuery.isLoading ? (
           <div className="grid gap-2">
@@ -309,9 +407,11 @@ function SynonymSection() {
           <p className="py-4 text-center text-xs text-muted-foreground">
             还没有同义词组。例如添加「患者,病人」后，搜「患者 门诊」也能命中写「病人 门诊」的知识。
           </p>
+        ) : filteredGroups.length === 0 ? (
+          <p className="py-4 text-center text-xs text-muted-foreground">没有匹配的同义词组。</p>
         ) : (
           <div className="divide-y divide-border">
-            {groups.map((group) => (
+            {pagedGroups.map((group) => (
               <div key={group.id} className="py-2.5">
                 {editingId === group.id ? (
                   <div className="flex flex-wrap gap-2">
@@ -375,6 +475,34 @@ function SynonymSection() {
           </div>
         )}
       </div>
+
+      {filteredGroups.length > 0 && (
+        <div className="mt-3 flex items-center justify-between border-t border-border pt-3 text-xs text-muted-foreground">
+          <span>
+            共 {filteredGroups.length} 组 · 第 {currentPage + 1} / {totalPages} 页
+          </span>
+          <div className="flex gap-1.5">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(currentPage - 1)}
+              disabled={currentPage === 0}
+            >
+              <ChevronLeft />
+              上一页
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPage(currentPage + 1)}
+              disabled={currentPage >= totalPages - 1}
+            >
+              下一页
+              <ChevronRight />
+            </Button>
+          </div>
+        </div>
+      )}
 
       {dialog}
     </Card>
