@@ -21,6 +21,8 @@ class StubRuntime implements AgentRuntime {
     return { taskId: taskId ?? "t1", queued: false };
   }
   async steer() { return "handled" as const; }
+  getThinkingLevel() { return { level: "high", available: ["off", "low", "high", "max"] }; }
+  setThinkingLevel(_sessionId: string, level: string) { return { level, available: ["off", "low", "high", "max"] }; }
   async interrupt() {}
   async resumeSession(sessionId: string) { this.live.set(sessionId, true); }
   async getHistory(): Promise<SessionMessage[]> { return []; }

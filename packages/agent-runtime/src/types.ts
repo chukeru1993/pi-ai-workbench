@@ -29,6 +29,10 @@ export interface AgentRuntime {
   sendMessage(sessionId: string, text: string, taskId?: string, images?: RuntimeImage[]): Promise<SendMessageResult>;
   steer(sessionId: string, text: string): Promise<"queued" | "handled">;
   interrupt(sessionId: string): Promise<void>;
+  /** Current thinking level plus the levels the session's model supports. */
+  getThinkingLevel(sessionId: string): { level: string; available: string[] };
+  /** Set the thinking level; the runtime clamps it to what the model supports. */
+  setThinkingLevel(sessionId: string, level: string): { level: string; available: string[] };
   resumeSession(sessionId: string, sessionFile: string, cwd: string, workspaceId: string, profile?: ProfileRuntimeConfig): Promise<void>;
   getHistory(sessionId: string): Promise<SessionMessage[]>;
   subscribe(sessionId: string, callback: (event: AppAgentEvent) => void): () => void;

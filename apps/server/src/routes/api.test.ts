@@ -42,6 +42,17 @@ class FakeRuntime implements AgentRuntime {
   }
   interrupted = false;
   async steer() { return "handled" as const; }
+  private readonly thinkingLevels = new Map<string, string>();
+  getThinkingLevel(sessionId: string) {
+    return {
+      level: this.thinkingLevels.get(sessionId) ?? "high",
+      available: ["off", "low", "high", "max"],
+    };
+  }
+  setThinkingLevel(sessionId: string, level: string) {
+    this.thinkingLevels.set(sessionId, level);
+    return { level, available: ["off", "low", "high", "max"] };
+  }
   async interrupt(sessionId: string) {
     const entry = this.live.get(sessionId);
     if (!entry) return;
@@ -109,6 +120,40 @@ describe("Server API (vertical flow)", () => {
 
     const sessions = await instance.app.inject({ method: "GET", url: "/api/workspaces/default/sessions" });
     expect(sessions.json()[0]).toMatchObject({ status: "completed" });
+  });
+
+  it("gets and sets the session thinking level", async () => {
+    const created = await instance.app.inject({ method: "POST", url: "/api/workspaces/default/sessions", payload: {} });
+    const sid = created.json<{ id: string }>().id;
+
+    const initial = await instance.app.inject({ method: "GET", url: `/api/workspaces/default/sessions/${sid}/thinking-level` });
+    expect(initial.statusCode).toBe(200);
+    expect(initial.json()).toMatchObject({ level: "high", available: ["off", "low", "high", "max"] });
+
+    const invalid = await instance.app.inject({
+      method: "POST",
+      url: `/api/workspaces/default/sessions/${sid}/thinking-level`,
+      payload: { level: "turbo" },
+    });
+    expect(invalid.statusCode).toBe(400);
+
+    const set = await instance.app.inject({
+      method: "POST",
+      url: `/api/workspaces/default/sessions/${sid}/thinking-level`,
+      payload: { level: "low" },
+    });
+    expect(set.statusCode).toBe(200);
+    expect(set.json()).toMatchObject({ level: "low" });
+
+    const confirmed = await instance.app.inject({ method: "GET", url: `/api/workspaces/default/sessions/${sid}/thinking-level` });
+    expect(confirmed.json().level).toBe("low");
+
+    const missing = await instance.app.inject({
+      method: "POST",
+      url: "/api/workspaces/default/sessions/no-such-session/thinking-level",
+      payload: { level: "low" },
+    });
+    expect(missing.statusCode).toBe(404);
   });
 
   it("isolates sessions across workspaces", async () => {

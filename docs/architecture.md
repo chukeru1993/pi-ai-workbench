@@ -72,6 +72,7 @@ packages/
 | 沉淀附件转存（v0.1.0） | 提交知识条目时把证据附件复制到 `data/knowledge/<playbookId>/01-N.ext` 并写入 images_json；`scripts/migrate-playbook-attachments.mjs` 补迁历史条目；证据图渲染优先读知识目录、回退 uploads | 知识条目拥有独立图片副本，与会话生命周期解耦 |
 | 会话硬删除清理（v0.1.0） | `DELETE ?hard=true` 同步清理 JSONL、`data/uploads/<userId>/<sessionId>/`、`data/workspaces/<wid>/<sid>/`、uploads 行、knowledge_feedback 行；路径守卫：必须落在 dataRoot 内且目录名等于会话 id（session-cleanup.ts） | 防止 data/ 随删除操作膨胀；软删除（归档）仍不清理 |
 | 工具清单单一来源（v0.1.0） | `GET /api/tools/catalog`（server 端 tool-catalog.ts 汇总 BUILTIN/CUSTOM）；能力编辑页与调试台共同渲染，发布门校验工具名；前端硬编码清单已删除 | 卡片维护 == 实际可用 |
+| 思考强度（v0.5.0） | `AgentRuntime.getThinkingLevel/setThinkingLevel` → `GET|POST /api/workspaces/:wid/sessions/:sid/thinking-level`；PiAdapter 直通 `AgentSession.setThinkingLevel`（SDK 钳制 + 持久化到会话 JSONL）；对话页发送按钮右侧下拉（默认 high，deepseek-flash 可用 off/low/high/max）。注意：DeepSeek compat 未声明 `supportsReasoningEffort`，API 层面不发 `reasoning_effort` 字段，仅 `thinking: {type}` | 会话级状态随会话文件恢复 |
 | 统计查询（v0.1.0） | `GET /api/workspaces/:wid/mystats?days=N`（1–365）：按登录用户过滤，返回概况/日趋势/按能力分布/知识状态分布；前端 `/stats`，纯 SVG 双序列柱图 | 成员只看自己；dev 看全工作区 |
 | 数据维护（v0.1.0） | `GET|POST /api/admin/maintenance/orphans(/clean)` + `/admin/maintenance` 页：孤儿判定只依据 `session_file`/`cwd` 与现存会话 id（JSONL 文件名里的 Pi 侧 id 与行主键是两套 id，绝不交叉比对）；共享 cwd 目录与知识库图片受保护；清理前重扫 + 审计 | 2026-12-08 误删事故的回归用例固化 |
 

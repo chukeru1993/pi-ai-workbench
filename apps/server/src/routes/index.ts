@@ -387,6 +387,44 @@ export function registerRoutes({ server, config, database, runtime, eventBus, ex
     }
   });
 
+  // 思考强度：会话级设置，SDK 按模型能力钳制并持久化到会话文件。
+  const THINKING_LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+
+  server.get("/api/workspaces/:wid/sessions/:sid/thinking-level", async (request, reply) => {
+    const { wid, sid } = request.params as { wid: string; sid: string };
+    try {
+      if (!canAccessSession(request, repo.getSession(wid, sid))) return fail(reply, 404, `Session ${sid} not found`);
+      await ensureLive(wid, sid, repo, runtime, config, eventBus);
+      return runtime.getThinkingLevel(sid);
+    } catch (error) {
+      return fail(reply, error instanceof NotFoundError ? 404 : 500, String(error));
+    }
+  });
+
+  server.post("/api/workspaces/:wid/sessions/:sid/thinking-level", async (request, reply) => {
+    const { wid, sid } = request.params as { wid: string; sid: string };
+    const body = request.body as { level?: string };
+    if (!body?.level || !THINKING_LEVELS.has(body.level)) {
+      return fail(reply, 400, "level must be one of off/minimal/low/medium/high/xhigh/max");
+    }
+    try {
+      if (!canAccessSession(request, repo.getSession(wid, sid))) return fail(reply, 404, `Session ${sid} not found`);
+      await ensureLive(wid, sid, repo, runtime, config, eventBus);
+      const result = runtime.setThinkingLevel(sid, body.level);
+      repo.appendAudit({
+        workspaceId: wid,
+        userId: actorId(request),
+        action: "session.thinking_level",
+        resourceType: "session",
+        resourceId: sid,
+        detail: body.level,
+      });
+      return result;
+    } catch (error) {
+      return fail(reply, error instanceof NotFoundError ? 404 : 500, String(error));
+    }
+  });
+
   server.post("/api/workspaces/:wid/sessions/:sid/interrupt", async (request, reply) => {
     const { wid, sid } = request.params as { wid: string; sid: string };
     try {

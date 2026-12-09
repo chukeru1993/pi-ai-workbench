@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.5.0] - 2026-12-09
+
+### Added
+
+- **对话页思考强度选择器**：发送按钮右侧新增「思考强度」下拉（关闭/低/高/最大，按模型支持档位显示），默认 high；改动即调 `POST /api/workspaces/:wid/sessions/:sid/thinking-level`，SDK 按模型能力钳制并把选择持久化到会话 JSONL（重进会话还原）。`GET` 同端点返回当前档位与可用档位；`AgentRuntime` 接口新增 `getThinkingLevel`/`setThinkingLevel`（PiAdapter 实现 + 全部测试桩）。审计 `session.thinking_level`。
+
 ## [0.4.0] - 2026-12-09
 
 ### Added

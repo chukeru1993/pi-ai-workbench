@@ -339,6 +339,12 @@ export const apiClient = {
     api<{ disposition: "queued" | "handled" }>(`/workspaces/${WORKSPACE_ID}/sessions/${sessionId}/steer`, {
       method: "POST", body: JSON.stringify({ text }),
     }),
+  thinkingLevel: (sessionId: string) =>
+    api<{ level: string; available: string[] }>(`/workspaces/${WORKSPACE_ID}/sessions/${sessionId}/thinking-level`),
+  setThinkingLevel: (sessionId: string, level: string) =>
+    api<{ level: string; available: string[] }>(`/workspaces/${WORKSPACE_ID}/sessions/${sessionId}/thinking-level`, {
+      method: "POST", body: JSON.stringify({ level }),
+    }),
 };
 
 export function subscribeEvents(

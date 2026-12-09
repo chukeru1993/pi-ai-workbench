@@ -269,6 +269,27 @@ export class PiAdapter implements AgentRuntime {
     await live.session.abort();
   }
 
+  getThinkingLevel(sessionId: string): { level: string; available: string[] } {
+    const live = this.sessions.get(sessionId);
+    if (!live) throw new Error(`Session ${sessionId} is not live; call resumeSession first`);
+    return {
+      level: live.session.thinkingLevel,
+      available: live.session.getAvailableThinkingLevels(),
+    };
+  }
+
+  setThinkingLevel(sessionId: string, level: string): { level: string; available: string[] } {
+    const live = this.sessions.get(sessionId);
+    if (!live) throw new Error(`Session ${sessionId} is not live; call resumeSession first`);
+    // The SDK clamps to what the model supports and persists the choice in the
+    // session JSONL, so resumed sessions restore the operator's level.
+    live.session.setThinkingLevel(level as never);
+    return {
+      level: live.session.thinkingLevel,
+      available: live.session.getAvailableThinkingLevels(),
+    };
+  }
+
   async getHistory(sessionId: string): Promise<SessionMessage[]> {
     const live = this.requireSession(sessionId);
     return live.session.messages.map((message, index) => mapHistoryMessage(sessionId, message, index));

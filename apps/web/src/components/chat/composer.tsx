@@ -28,7 +28,20 @@ interface Props {
   onSend: (text: string) => void;
   onSteer: (text: string) => void;
   onStop: () => void;
+  /** 当前会话的思考强度与其模型支持的档位（发送按钮右侧下拉）。 */
+  thinkingLevel?: { level: string; available: string[] } | null;
+  onThinkingLevelChange?: (level: string) => void;
 }
+
+const THINKING_LEVEL_LABEL: Record<string, string> = {
+  off: "关闭",
+  minimal: "极简",
+  low: "低",
+  medium: "中",
+  high: "高",
+  xhigh: "超高",
+  max: "最大",
+};
 
 export function Composer({
   running,
@@ -42,6 +55,8 @@ export function Composer({
   onSend,
   onSteer,
   onStop,
+  thinkingLevel,
+  onThinkingLevelChange,
 }: Props) {
   const [draft, setDraft] = useState("");
   const [confirmStop, setConfirmStop] = useState(false);
@@ -184,6 +199,26 @@ export function Composer({
             >
               <ArrowUp />
             </Button>
+          )}
+          {thinkingLevel && onThinkingLevelChange && thinkingLevel.available.length > 0 && (
+            <label
+              className="ml-1 flex shrink-0 items-center gap-1 rounded-md border border-input bg-card px-2 py-1 text-[11px] text-muted-foreground"
+              title="思考强度：决定模型推理投入的档位，对下一条消息生效"
+            >
+              思考强度
+              <select
+                value={thinkingLevel.level}
+                onChange={(event) => onThinkingLevelChange(event.target.value)}
+                disabled={disabled}
+                className="bg-transparent text-[11px] font-medium text-foreground outline-none"
+              >
+                {thinkingLevel.available.map((level) => (
+                  <option key={level} value={level}>
+                    {THINKING_LEVEL_LABEL[level] ?? level}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
         </div>
 
