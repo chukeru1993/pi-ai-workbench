@@ -9,7 +9,7 @@ import { Badge } from "./ui/badge.tsx";
 import { Button } from "./ui/button.tsx";
 import { useConfirm } from "./ui/confirm-dialog.tsx";
 import { Input } from "./ui/input.tsx";
-import { Select } from "./ui/select.tsx";
+import { Combobox } from "./ui/combobox.tsx";
 
 interface Props {
   sessions: SessionInfo[];
@@ -148,15 +148,16 @@ export function SessionList({
             onChange={(event) => setQuery(event.target.value)}
           />
         </div>
-        <Select
+        <Combobox
           className="mt-1.5 h-8 text-xs"
           value={filter}
-          onChange={(event) => setFilter(event.target.value as StatusFilter)}
-        >
-          <option value="all">全部状态</option>
-          <option value="active">活跃</option>
-          <option value="archived">已归档</option>
-        </Select>
+          onChange={(value) => setFilter(value as StatusFilter)}
+          options={[
+            { value: "all", label: "全部状态" },
+            { value: "active", label: "活跃" },
+            { value: "archived", label: "已归档" },
+          ]}
+        />
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-1.5">

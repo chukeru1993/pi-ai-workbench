@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.5.1] - 2026-12-09
+
+### Changed
+
+- **下拉框全站统一样式**：对话页思考强度、会话侧栏「全部能力/全部时间」、管理后台「用户角色」「审计动作/资源类型」「能力分类」，以及调试台的任务/会话筛选与 Profile 切换，全部由原生 `<select>` 换成共享 `Combobox`（`components/ui/combobox.tsx`，新增 `id` 以支持 Label 关联）；删除不再使用的 `ui/select`。展开面板统一为站点 Dropdown 样式，消除浏览器原生弹层在尺寸、圆角与深色模式上的差异。
+
+### Fixed
+
+- 思考强度的 React Query key 收敛到 `queryKeys.thinkingLevel(sessionId)`，消除 `useQuery` 与 `setQueryData` 两处手写字面量的漂移风险。
+
 ## [0.5.0] - 2026-12-09
 
 ### Added

@@ -18,7 +18,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../../compo
 import { EmptyState } from "../../../components/ui/empty-state.tsx";
 import { Input } from "../../../components/ui/input.tsx";
 import { Label } from "../../../components/ui/label.tsx";
-import { Select } from "../../../components/ui/select.tsx";
+import { Combobox } from "../../../components/ui/combobox.tsx";
 import { Skeleton } from "../../../components/ui/skeleton.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../components/ui/table.tsx";
 import { Textarea } from "../../../components/ui/textarea.tsx";
@@ -208,20 +208,16 @@ export default function AdminCapabilitiesPage() {
               </div>
               <div className="grid gap-1.5">
                 <Label htmlFor="cap-category">分类</Label>
-                <Select
+                <Combobox
                   id="cap-category"
                   value={editing.form.category}
-                  onChange={(event) => patchForm({ category: event.target.value })}
-                >
-                  <option value="">未分类</option>
-                  {[...new Set([...CATEGORY_OPTIONS, ...(editing.form.category ? [editing.form.category] : [])])].map(
-                    (category) => (
-                      <option key={category} value={category}>
-                        {category}
-                      </option>
-                    ),
+                  onChange={(value) => patchForm({ category: value })}
+                  allowClear
+                  clearLabel="未分类"
+                  options={[...new Set([...CATEGORY_OPTIONS, ...(editing.form.category ? [editing.form.category] : [])])].map(
+                    (category) => ({ value: category, label: category }),
                   )}
-                </Select>
+                />
               </div>
               <div className="grid gap-1.5">
                 <Label htmlFor="cap-sort">排序</Label>

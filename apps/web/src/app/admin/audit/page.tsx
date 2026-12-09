@@ -9,7 +9,7 @@ import { Button } from "../../../components/ui/button";
 import { Card } from "../../../components/ui/card";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
-import { Select } from "../../../components/ui/select";
+import { Combobox } from "../../../components/ui/combobox";
 
 const PAGE_SIZE = 30;
 
@@ -98,11 +98,12 @@ export default function AdminAuditPage() {
       <Card className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-6">
         <div className="grid gap-1">
           <Label htmlFor="audit-action">动作（前缀）</Label>
-          <Select id="audit-action" value={action} onChange={(event) => { setAction(event.target.value); setPage(0); }}>
-            {ACTION_GROUPS.map((group) => (
-              <option key={group.value} value={group.value}>{group.label}</option>
-            ))}
-          </Select>
+          <Combobox
+            id="audit-action"
+            value={action}
+            onChange={(value) => { setAction(value); setPage(0); }}
+            options={ACTION_GROUPS}
+          />
         </div>
         <div className="grid gap-1">
           <Label htmlFor="audit-user">操作者</Label>
@@ -110,12 +111,15 @@ export default function AdminAuditPage() {
         </div>
         <div className="grid gap-1">
           <Label htmlFor="audit-resource">资源类型</Label>
-          <Select id="audit-resource" value={resourceType} onChange={(event) => { setResourceType(event.target.value); setPage(0); }}>
-            <option value="">全部</option>
-            {Object.entries(RESOURCE_LABEL).map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
-            ))}
-          </Select>
+          <Combobox
+            id="audit-resource"
+            value={resourceType}
+            onChange={(value) => { setResourceType(value); setPage(0); }}
+            options={[
+              { value: "", label: "全部" },
+              ...Object.entries(RESOURCE_LABEL).map(([value, label]) => ({ value, label })),
+            ]}
+          />
         </div>
         <div className="grid gap-1">
           <Label htmlFor="audit-from">开始日期</Label>

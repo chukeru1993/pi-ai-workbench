@@ -6,7 +6,7 @@ import { apiClient } from "../lib/api.ts";
 import { Badge } from "./ui/badge.tsx";
 import { Card } from "./ui/card.tsx";
 import { EmptyState } from "./ui/empty-state.tsx";
-import { Select } from "./ui/select.tsx";
+import { Combobox } from "./ui/combobox.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./ui/table.tsx";
 
 interface Props {
@@ -50,18 +50,19 @@ export function TasksTable({ tasks }: Props) {
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-sm font-medium">任务</h2>
         <Badge variant="secondary">{visible.length}</Badge>
-        <Select
+        <Combobox
           className="ml-auto h-8 w-36 text-xs"
           value={filter}
-          onChange={(event) => setFilter(event.target.value as typeof filter)}
-        >
-          <option value="all">全部状态</option>
-          <option value="pending">pending</option>
-          <option value="running">running</option>
-          <option value="completed">completed</option>
-          <option value="failed">failed</option>
-          <option value="interrupted">interrupted</option>
-        </Select>
+          onChange={(value) => setFilter(value as typeof filter)}
+          options={[
+            { value: "all", label: "全部状态" },
+            { value: "pending", label: "pending" },
+            { value: "running", label: "running" },
+            { value: "completed", label: "completed" },
+            { value: "failed", label: "failed" },
+            { value: "interrupted", label: "interrupted" },
+          ]}
+        />
       </div>
 
       <div className="mt-3">

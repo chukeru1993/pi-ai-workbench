@@ -13,7 +13,7 @@ import { Card } from "./ui/card.tsx";
 import { useConfirm } from "./ui/confirm-dialog.tsx";
 import { Input } from "./ui/input.tsx";
 import { Label } from "./ui/label.tsx";
-import { Select } from "./ui/select.tsx";
+import { Combobox } from "./ui/combobox.tsx";
 import { Skeleton } from "./ui/skeleton.tsx";
 import { Textarea } from "./ui/textarea.tsx";
 
@@ -241,20 +241,15 @@ export function SettingsPanel({ settings, onChanged }: Props) {
       <Card className="p-4">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-sm font-medium">Agent Profile</h2>
-          <Select
+          <Combobox
             className="ml-auto h-8 w-48 text-xs"
             value={selected}
-            onChange={(event) => {
-              const profile = profiles.find((item) => item.id === event.target.value);
+            onChange={(value) => {
+              const profile = profiles.find((item) => item.id === value);
               if (profile) loadProfile(profile);
             }}
-          >
-            {profiles.map((profile) => (
-              <option key={profile.id} value={profile.id}>
-                {profile.name}
-              </option>
-            ))}
-          </Select>
+            options={profiles.map((profile) => ({ value: profile.id, label: profile.name }))}
+          />
         </div>
 
         <div className="mt-3 grid gap-3 sm:grid-cols-3">

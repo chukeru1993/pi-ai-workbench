@@ -7,6 +7,7 @@ export const queryKeys = {
   session: (sessionId: string) => ["session", sessionId] as const,
   history: (sessionId: string) => ["history", sessionId] as const,
   uploads: (sessionId: string) => ["uploads", sessionId] as const,
+  thinkingLevel: (sessionId: string) => ["thinkingLevel", sessionId] as const,
   myPlaybooks: ["playbooks", "mine"] as const,
   playbookSearch: (query: string, product: string, category: string) =>
     ["playbooks", "search", query, product, category] as const,

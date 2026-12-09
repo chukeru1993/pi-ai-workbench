@@ -17,6 +17,7 @@ export interface ComboboxOption {
 }
 
 interface Props {
+  id?: string;
   value: string;
   onChange: (value: string) => void;
   options: ComboboxOption[];
@@ -33,6 +34,7 @@ interface Props {
  * follows the trigger via Radix's --radix-dropdown-menu-trigger-width.
  */
 export function Combobox({
+  id,
   value,
   onChange,
   options,
@@ -50,6 +52,7 @@ export function Combobox({
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
         <Button
+          id={id}
           type="button"
           variant="outline"
           disabled={disabled}

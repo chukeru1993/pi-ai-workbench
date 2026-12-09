@@ -17,7 +17,7 @@ import { PageHeader } from "../../../components/ui/page-header.tsx";
 import { EmptyState } from "../../../components/ui/empty-state.tsx";
 import { Input } from "../../../components/ui/input.tsx";
 import { Label } from "../../../components/ui/label.tsx";
-import { Select } from "../../../components/ui/select.tsx";
+import { Combobox } from "../../../components/ui/combobox.tsx";
 import { Skeleton } from "../../../components/ui/skeleton.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../components/ui/table.tsx";
 
@@ -284,10 +284,15 @@ function CreateUserForm({
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="new-role">角色</Label>
-          <Select id="new-role" value={role} onChange={(event) => setRole(event.target.value)}>
-            <option value="member">成员</option>
-            <option value="admin">管理员</option>
-          </Select>
+          <Combobox
+            id="new-role"
+            value={role}
+            onChange={setRole}
+            options={[
+              { value: "member", label: "成员" },
+              { value: "admin", label: "管理员" },
+            ]}
+          />
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="new-password">初始密码（留空自动生成）</Label>

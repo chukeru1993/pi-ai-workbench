@@ -104,13 +104,13 @@ function ChatRoom() {
     queryFn: () => apiClient.uploads(sessionId),
   });
   const thinkingLevelQuery = useQuery({
-    queryKey: ["thinkingLevel", sessionId],
+    queryKey: queryKeys.thinkingLevel(sessionId),
     queryFn: () => apiClient.thinkingLevel(sessionId),
   });
   const thinkingMutation = useMutation({
     mutationFn: (level: string) => apiClient.setThinkingLevel(sessionId, level),
     onSuccess: (result) => {
-      queryClient.setQueryData(["thinkingLevel", sessionId], result);
+      queryClient.setQueryData(queryKeys.thinkingLevel(sessionId), result);
       toast.success(`思考强度已设为「${result.level}」，对下一条消息生效`);
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),

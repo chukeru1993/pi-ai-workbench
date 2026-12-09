@@ -21,7 +21,7 @@ import {
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu.tsx";
 import { Input } from "../ui/input.tsx";
-import { Select } from "../ui/select.tsx";
+import { Combobox } from "../ui/combobox.tsx";
 import { Skeleton } from "../ui/skeleton.tsx";
 
 type RangeFilter = "all" | "today" | "7d";
@@ -144,19 +144,25 @@ export function SessionSidebar({ activeId, className }: Props) {
         </div>
 
         <div className="mt-2 grid grid-cols-2 gap-1.5">
-          <Select className="h-8 text-xs" value={capabilityId} onChange={(event) => setCapabilityId(event.target.value)}>
-            <option value="all">全部能力</option>
-            {(capabilitiesQuery.data ?? []).map((capability) => (
-              <option key={capability.id} value={capability.id}>
-                {capability.name}
-              </option>
-            ))}
-          </Select>
-          <Select className="h-8 text-xs" value={range} onChange={(event) => setRange(event.target.value as RangeFilter)}>
-            <option value="all">全部时间</option>
-            <option value="today">今天</option>
-            <option value="7d">近 7 天</option>
-          </Select>
+          <Combobox
+            className="h-8 text-xs"
+            value={capabilityId}
+            onChange={setCapabilityId}
+            options={[
+              { value: "all", label: "全部能力" },
+              ...(capabilitiesQuery.data ?? []).map((capability) => ({ value: capability.id, label: capability.name })),
+            ]}
+          />
+          <Combobox
+            className="h-8 text-xs"
+            value={range}
+            onChange={(value) => setRange(value as RangeFilter)}
+            options={[
+              { value: "all", label: "全部时间" },
+              { value: "today", label: "今天" },
+              { value: "7d", label: "近 7 天" },
+            ]}
+          />
         </div>
 
         <label className="mt-2 flex items-center gap-1.5 text-[11px] text-muted-foreground">
