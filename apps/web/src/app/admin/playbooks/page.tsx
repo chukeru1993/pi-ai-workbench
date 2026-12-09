@@ -349,19 +349,19 @@ export default function AdminPlaybooksPage() {
         </div>
       </header>
 
-      <div className="grid items-start gap-3 xl:grid-cols-[340px_minmax(0,1fr)]">
+      <div className="grid items-start gap-3 xl:grid-cols-[360px_minmax(0,1fr)]">
         <Card className="flex max-h-[calc(100dvh-7rem)] min-w-0 flex-col p-2">
-          <div className="flex gap-1 overflow-x-auto border-b border-border pb-2">
+          <div className="flex flex-wrap gap-1 border-b border-border pb-2">
             {TABS.map((item) => (
               <button
                 key={item.key}
                 type="button"
                 onClick={() => setTab(item.key)}
                 className={cn(
-                  "shrink-0 rounded-md px-2 py-1 text-xs transition-colors",
+                  "rounded-md border px-2 py-1 text-xs transition-colors",
                   tab === item.key
-                    ? "bg-primary font-medium text-primary-foreground"
-                    : "text-muted-foreground hover:bg-muted",
+                    ? "border-primary bg-primary font-medium text-primary-foreground"
+                    : "border-transparent text-muted-foreground hover:bg-muted",
                 )}
               >
                 {item.label}
@@ -370,13 +370,13 @@ export default function AdminPlaybooksPage() {
             ))}
           </div>
 
-          <div className="relative my-1">
-            <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <div className="relative my-1.5">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={filter}
               onChange={(event) => setFilter(event.target.value)}
               placeholder="过滤标题 / 产品 / 标签 / 错误码"
-              className="h-8 pl-7 text-xs"
+              className="h-9 pl-8 text-sm"
             />
           </div>
 
@@ -527,9 +527,10 @@ export default function AdminPlaybooksPage() {
 
               {detailTab === "archive" && (
               <>
-              <Card className="p-0">
-                  <div className="grid gap-3 p-3">
-                    <div className="grid gap-2 sm:grid-cols-2">
+              <Card className="p-4">
+                  <h3 className="text-sm font-medium">检索元数据</h3>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">只影响检索排序，不改动正文。</p>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                       <div className="grid gap-1">
                         <Label>内容类型</Label>
                         <Combobox value={type} onChange={setType} options={TYPE_OPTIONS} placeholder="选择类型" allowClear />
@@ -562,7 +563,7 @@ export default function AdminPlaybooksPage() {
                           onChange={(event) => setErrorCodesText(event.target.value)}
                         />
                       </div>
-                      <div className="grid gap-1 sm:col-span-2">
+                      <div className="grid gap-1 xl:col-span-2">
                         <Label htmlFor="review-tags">标签 / 强标识符（逗号分隔）</Label>
                         <Input
                           id="review-tags"
@@ -571,9 +572,9 @@ export default function AdminPlaybooksPage() {
                           placeholder="表名、配置项编码、存储过程名、窗口名…"
                         />
                       </div>
-                    </div>
+                  </div>
 
-                    <label className="flex items-start gap-2 rounded-md border border-border px-2.5 py-2">
+                  <label className="mt-3 flex items-start gap-2.5 rounded-md border border-border px-3 py-2">
                       <input
                         type="checkbox"
                         className="mt-0.5"
@@ -586,9 +587,10 @@ export default function AdminPlaybooksPage() {
                           标记后该条目在检索结果中排序提升；AI 导入的初稿建议核对标签与错误码后再勾选。
                         </span>
                       </span>
-                    </label>
+                  </label>
 
-                    <div className="flex flex-wrap items-center gap-2">
+                  <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+                      <span className="mr-auto text-[11px] text-muted-foreground">元数据只影响检索排序，不改动正文。</span>
                       <Button
                         size="sm"
                         variant="outline"
@@ -597,11 +599,10 @@ export default function AdminPlaybooksPage() {
                       >
                         保存元数据
                       </Button>
-                      <span className="text-[11px] text-muted-foreground">元数据只影响检索排序，不改动正文。</span>
-                    </div>
+                  </div>
 
-                    {selected.status === "pending" && (
-                      <div className="grid gap-1 border-t border-border pt-3">
+                  {selected.status === "pending" && (
+                      <div className="mt-3 grid gap-1 border-t border-border pt-3">
                         <Label htmlFor="review-note">审核意见（驳回时必填）</Label>
                         <Textarea
                           id="review-note"
@@ -610,30 +611,45 @@ export default function AdminPlaybooksPage() {
                           onChange={(event) => setNote(event.target.value)}
                         />
                       </div>
-                    )}
-                  </div>
-
-                  <div className="grid gap-x-3 gap-y-1 border-t border-border pt-3 text-[11px] text-muted-foreground sm:grid-cols-2">
-                    <span>来源会话：{selected.sourceSessionId ?? "—"}</span>
-                    <span>提交人：{selected.createdBy ?? "—"}</span>
-                    <span>导入方式：{selected.origin === "dingtalk" ? "钉钉文档导入" : "会话沉淀"}</span>
-                    <span>来源标题：{selected.sourceTitle ?? "（未记录）"}</span>
-                    <span>创建：{formatDateTime(selected.createdAt)}</span>
-                    <span>发布：{selected.publishedAt ? formatDateTime(selected.publishedAt) : "未发布"}</span>
-                  </div>
+                  )}
               </Card>
 
-              {selected.origin === "dingtalk" && (
-                <p className="flex items-start gap-1.5 px-1 text-[11px] text-muted-foreground">
-                  <Sparkles className="mt-0.5 size-3 shrink-0" />
-                  <span>
-                    该条目由钉钉文档导入：正文与图片按原文保留，
-                    <strong className="font-medium text-foreground">不支持在此处编辑正文</strong>。若要修改正文，请改归档
-                    Markdown 后用 <code className="font-mono">scripts/import-knowledge.mjs</code> 重新导入（幂等，会覆盖本条）。
-                    元数据由 AI 生成，建议核对标签与错误码后勾选「已校对」。
-                  </span>
-                </p>
-              )}
+              <Card className="p-4">
+                  <h3 className="text-sm font-medium">归档信息</h3>
+                  <div className="mt-2 grid gap-x-8 gap-y-1.5 text-xs md:grid-cols-2">
+                    {(
+                      [
+                        ["来源会话", selected.sourceSessionId ?? "—"],
+                        ["提交人", selected.createdBy ?? "—"],
+                        ["导入方式", selected.origin === "dingtalk" ? "钉钉文档导入" : "会话沉淀"],
+                        ["来源标题", selected.sourceTitle ?? "（未记录）"],
+                        ["创建时间", formatDateTime(selected.createdAt)],
+                        ["发布时间", selected.publishedAt ? formatDateTime(selected.publishedAt) : "未发布"],
+                        ["版本", `v${selected.version}`],
+                        ["最后确认", selected.lastVerifiedAt ? formatDateTime(selected.lastVerifiedAt) : "未确认"],
+                      ] as Array<[string, string]>
+                    ).map(([label, value]) => (
+                      <div key={label} className="flex min-w-0 items-center gap-2">
+                        <span className="w-20 shrink-0 text-muted-foreground">{label}</span>
+                        <span className="min-w-0 truncate font-mono text-[11px]" title={value}>
+                          {value}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  {selected.origin === "dingtalk" && (
+                    <p className="mt-3 flex items-start gap-1.5 rounded-md bg-muted/60 px-3 py-2 text-[11px] text-muted-foreground">
+                      <Sparkles className="mt-0.5 size-3 shrink-0" />
+                      <span>
+                        该条目由钉钉文档导入：正文与图片按原文保留，
+                        <strong className="font-medium text-foreground">不支持在此处编辑正文</strong>。若要修改正文，请改归档
+                        Markdown 后用 <code className="font-mono">scripts/import-knowledge.mjs</code> 重新导入（幂等，会覆盖本条）。
+                        元数据由 AI 生成，建议核对标签与错误码后勾选「已校对」。
+                      </span>
+                    </p>
+                  )}
+              </Card>
               </>
               )}
 

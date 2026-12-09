@@ -85,27 +85,27 @@ export function AdminShell({ children }: { children: ReactNode }) {
         ))}
       </nav>
 
-      <div className="mx-auto flex w-full max-w-[1400px] flex-1 gap-5 px-4 py-5">
-        <nav className="hidden w-48 shrink-0 lg:block">
-          <div className="sticky top-[4.5rem] grid gap-0.5">
-            {NAV.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={cn(
-                  "flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors",
-                  isActive(item.href)
-                    ? "bg-muted font-medium text-foreground"
-                    : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
-                )}
-              >
-                <item.icon className="size-4" />
-                {item.label}
-              </Link>
-            ))}
-          </div>
+      <div className="flex flex-1">
+        {/* 左侧页签式导航：贴边、通栏高，激活项带左侧强调条。 */}
+        <nav className="hidden w-56 shrink-0 flex-col gap-0.5 border-r border-border bg-card px-3 py-4 lg:sticky lg:top-14 lg:flex lg:h-[calc(100dvh-3.5rem)] lg:overflow-y-auto">
+          {NAV.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={cn(
+                "flex items-center gap-2.5 rounded-r-md border-l-2 px-3 py-2 text-sm transition-colors",
+                isActive(item.href)
+                  ? "border-primary bg-muted font-medium text-foreground"
+                  : "border-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+              )}
+            >
+              <item.icon className="size-4 shrink-0" />
+              {item.label}
+            </Link>
+          ))}
         </nav>
-        <main className="min-w-0 flex-1">{children}</main>
+
+        <main className="min-w-0 flex-1 px-5 py-5">{children}</main>
       </div>
     </div>
   );
