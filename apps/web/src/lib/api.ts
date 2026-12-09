@@ -152,6 +152,14 @@ export const apiClient = {
       api<{ deleted: boolean }>(`/admin/capabilities/${id}`, { method: "DELETE" }),
     skills: () => api<SkillDescriptor[]>("/admin/skills"),
     playbooks: (status?: string) => api<PlaybookInfo[]>(`/admin/playbooks${status ? `?status=${status}` : ""}`),
+    searchPlaybooks: (input: { q: string; limit?: number }) => {
+      const params = new URLSearchParams();
+      params.set("q", input.q);
+      if (input.limit !== undefined) params.set("limit", String(input.limit));
+      return api<{ hits: KnowledgeSearchHit[]; total: number }>(
+        `/admin/playbooks/search-page?${params.toString()}`,
+      );
+    },
     updatePlaybook: (id: string, input: PlaybookInput) =>
       api<PlaybookInfo>(`/admin/playbooks/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
     /** Correct classification metadata (any status) and/or mark it human-verified. */

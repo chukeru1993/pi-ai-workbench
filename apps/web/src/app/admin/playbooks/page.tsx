@@ -1,9 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   GitCompare,
   Loader2,
   Pencil,
@@ -33,7 +35,7 @@ import { Label } from "../../../components/ui/label.tsx";
 import { Skeleton } from "../../../components/ui/skeleton.tsx";
 import { Textarea } from "../../../components/ui/textarea.tsx";
 
-type TabKey = "pending" | "published" | "rejected" | "offline" | "superseded" | "stale" | "all";
+type TabKey = "pending" | "published" | "rejected" | "offline" | "superseded" | "stale" | "unverified" | "verified" | "all";
 type DetailTab = "body" | "similar" | "archive";
 
 /** Flattened text lines of an entry, used for the version-chain diff. */
@@ -106,8 +108,12 @@ const TABS: Array<{ key: TabKey; label: string }> = [
   { key: "offline", label: "已下架" },
   { key: "superseded", label: "已替代" },
   { key: "stale", label: "待复审" },
+  { key: "unverified", label: "待校对" },
+  { key: "verified", label: "已校对" },
   { key: "all", label: "全部" },
 ];
+
+const PAGE_SIZE = 8;
 
 const splitList = (value: string): string[] => [
   ...new Set(value.split(/[,，、\s]+/).map((item) => item.trim()).filter(Boolean)),
@@ -120,6 +126,8 @@ export default function AdminPlaybooksPage() {
 
   const [tab, setTab] = useState<TabKey>("pending");
   const [filter, setFilter] = useState("");
+  const [debouncedFilter, setDebouncedFilter] = useState("");
+  const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<PlaybookInfo | null>(null);
   const [editing, setEditing] = useState(false);
 
@@ -154,6 +162,17 @@ export default function AdminPlaybooksPage() {
     queryKey: queryKeys.admin.taxonomy("all"),
     queryFn: () => apiClient.admin.taxonomy(),
   });
+  const usersQuery = useQuery({ queryKey: queryKeys.admin.users, queryFn: () => apiClient.admin.users() });
+  const adminSearchQuery = useQuery({
+    queryKey: ["admin", "playbookSearch", debouncedFilter],
+    queryFn: () => apiClient.admin.searchPlaybooks({ q: debouncedFilter, limit: 500 }),
+    enabled: Boolean(debouncedFilter),
+  });
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedFilter(filter.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [filter]);
   const similarQuery = useQuery({
     queryKey: queryKeys.admin.similarPlaybooks(selected?.id ?? "none"),
     queryFn: () => apiClient.admin.similarPlaybooks(selected!.id),
@@ -174,6 +193,21 @@ export default function AdminPlaybooksPage() {
     categoryOptions.push({ value: category, label: category });
   }
   const similar = similarQuery.data ?? [];
+  const userNames = useMemo(
+    () => new Map((usersQuery.data ?? []).map((user) => [user.id, user.displayName || user.username])),
+    [usersQuery.data],
+  );
+  const searchRank = useMemo(
+    () => new Map((adminSearchQuery.data?.hits ?? []).map((hit, index) => [hit.id, index] as const)),
+    [adminSearchQuery.data],
+  );
+  const searching = Boolean(debouncedFilter) && adminSearchQuery.isFetching;
+  const submitterName = (id: string | null) => {
+    if (!id) return "—";
+    const name = userNames.get(id);
+    if (name) return name;
+    return usersQuery.isLoading ? "加载中…" : "未知用户";
+  };
 
   const counts = useMemo(
     () => ({
@@ -183,22 +217,33 @@ export default function AdminPlaybooksPage() {
       offline: all.filter((item) => item.status === "offline").length,
       superseded: all.filter((item) => item.status === "superseded").length,
       stale: stale.length,
+      unverified: all.filter((item) => !item.metadataVerified).length,
+      verified: all.filter((item) => item.metadataVerified).length,
       all: all.length,
     }),
     [all, stale],
   );
 
   const items = useMemo(() => {
-    const base = tab === "stale" ? stale : tab === "all" ? all : all.filter((item) => item.status === tab);
-    const keyword = filter.trim().toLowerCase();
-    if (!keyword) return base;
-    return base.filter((item) =>
-      [item.title, item.product ?? "", item.category ?? "", ...item.tags, ...item.errorCodes, item.sourceTitle ?? ""]
-        .join(" ")
-        .toLowerCase()
-        .includes(keyword),
-    );
-  }, [tab, all, stale, filter]);
+    const base =
+      tab === "stale"
+        ? stale
+        : tab === "unverified"
+          ? all.filter((item) => !item.metadataVerified)
+          : tab === "verified"
+            ? all.filter((item) => item.metadataVerified)
+            : tab === "all"
+              ? all
+              : all.filter((item) => item.status === tab);
+    if (!debouncedFilter) return base;
+    return base
+      .filter((item) => searchRank.has(item.id))
+      .sort((left, right) => (searchRank.get(left.id) ?? 0) - (searchRank.get(right.id) ?? 0));
+  }, [tab, all, stale, debouncedFilter, searchRank]);
+
+  const totalPages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages - 1);
+  const pagedItems = items.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.admin.playbooks });
@@ -329,8 +374,8 @@ export default function AdminPlaybooksPage() {
   };
 
   return (
-    <div className="grid gap-3">
-      <header className="flex flex-wrap items-end justify-between gap-2">
+    <div className="flex flex-col gap-3 xl:h-[calc(100dvh-6rem)]">
+      <header className="flex shrink-0 flex-wrap items-end justify-between gap-2">
         <div>
           <h1 className="text-lg font-semibold">知识审核</h1>
           <p className="mt-1 text-xs text-muted-foreground">
@@ -349,14 +394,17 @@ export default function AdminPlaybooksPage() {
         </div>
       </header>
 
-      <div className="grid items-start gap-3 xl:grid-cols-[360px_minmax(0,1fr)]">
-        <Card className="flex max-h-[calc(100dvh-7rem)] min-w-0 flex-col p-2">
+      <div className="grid min-h-0 flex-1 gap-3 xl:grid-cols-[400px_minmax(0,1fr)]">
+        <Card className="flex min-h-0 min-w-0 flex-col p-2">
           <div className="flex flex-wrap gap-1 border-b border-border pb-2">
             {TABS.map((item) => (
               <button
                 key={item.key}
                 type="button"
-                onClick={() => setTab(item.key)}
+                onClick={() => {
+                  setTab(item.key);
+                  setPage(0);
+                }}
                 className={cn(
                   "rounded-md border px-2 py-1 text-xs transition-colors",
                   tab === item.key
@@ -374,21 +422,27 @@ export default function AdminPlaybooksPage() {
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={filter}
-              onChange={(event) => setFilter(event.target.value)}
-              placeholder="过滤标题 / 产品 / 标签 / 错误码"
-              className="h-9 pl-8 text-sm"
+              onChange={(event) => {
+                setFilter(event.target.value);
+                setPage(0);
+              }}
+              placeholder="搜索标题、关键字、错误码、配置项编码、表名…"
+              className="h-9 pl-8 pr-8 text-sm"
             />
+            {searching && (
+              <Loader2 className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />
+            )}
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            {allQuery.isLoading ? (
+          <div key={`${tab}-${debouncedFilter}-${currentPage}`} className="min-h-0 flex-1 overflow-y-auto">
+            {allQuery.isLoading || searching ? (
               <div className="grid gap-2 p-1">
                 {[0, 1, 2, 3].map((key) => (
                   <Skeleton key={key} className="h-14 w-full" />
                 ))}
               </div>
             ) : (
-              items.map((item) => (
+              pagedItems.map((item) => (
                 <KnowledgeListItem
                   key={item.id}
                   title={item.title}
@@ -405,17 +459,51 @@ export default function AdminPlaybooksPage() {
                 />
               ))
             )}
-            {!allQuery.isLoading && items.length === 0 && (
+            {!allQuery.isLoading && !searching && items.length === 0 && (
               <p className="px-2 py-8 text-center text-xs text-muted-foreground">
-                {filter ? "没有匹配的条目。" : "此分类暂无条目。"}
+                {debouncedFilter
+                  ? adminSearchQuery.isError
+                    ? "搜索失败，请稍后重试。"
+                    : "没有匹配的条目。"
+                  : "此分类暂无条目。"}
               </p>
             )}
           </div>
+
+          {items.length > 0 && (
+            <div className="mt-1 flex shrink-0 items-center justify-between border-t border-border px-1 pt-2 text-[11px] text-muted-foreground">
+              <span>
+                共 {items.length} 条 · 第 {currentPage + 1} / {totalPages} 页
+              </span>
+              <div className="flex gap-1">
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="size-7"
+                  aria-label="上一页"
+                  disabled={currentPage === 0}
+                  onClick={() => setPage(currentPage - 1)}
+                >
+                  <ChevronLeft className="size-3.5" />
+                </Button>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="size-7"
+                  aria-label="下一页"
+                  disabled={currentPage >= totalPages - 1}
+                  onClick={() => setPage(currentPage + 1)}
+                >
+                  <ChevronRight className="size-3.5" />
+                </Button>
+              </div>
+            </div>
+          )}
         </Card>
 
-        <div className="min-w-0">
+        <div className="flex min-h-0 min-w-0 flex-col">
           {!selected ? (
-            <Card className="min-h-80 p-5">
+            <Card className="flex min-h-80 flex-1 items-center justify-center p-5 xl:min-h-0">
               <EmptyState
                 icon={<ShieldCheck className="size-5" />}
                 title="从左侧选择一条条目"
@@ -423,13 +511,13 @@ export default function AdminPlaybooksPage() {
               />
             </Card>
           ) : (
-            <div className="grid gap-3">
-              {/* Action bar sits at the top so decisions never scroll out of reach. */}
-              <Card className="sticky top-2 z-10 p-3">
+            <div className="flex min-h-0 flex-1 flex-col gap-3">
+              {/* Action bar stays above the scrolling detail. */}
+              <Card className="shrink-0 p-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <PlaybookStatusBadge status={selected.status} />
                   <span className="truncate text-xs text-muted-foreground">
-                    v{selected.version} · 提交人 {selected.createdBy ?? "—"}
+                    v{selected.version} · 提交人 {submitterName(selected.createdBy)}
                   </span>
                   <div className="ml-auto flex flex-wrap items-center gap-1.5">
                     {selected.status === "pending" && (
@@ -501,7 +589,7 @@ export default function AdminPlaybooksPage() {
                 </div>
               </Card>
 
-              <div className="flex items-center gap-1 border-b border-border">
+              <div className="flex shrink-0 items-center gap-1 border-b border-border">
                 {(
                   [
                     { key: "body" as DetailTab, label: "知识正文" },
@@ -525,7 +613,8 @@ export default function AdminPlaybooksPage() {
                 ))}
               </div>
 
-              {detailTab === "archive" && (
+              <div key={`${selected.id}-${detailTab}`} className="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto pr-1">
+                {detailTab === "archive" && (
               <>
               <Card className="p-4">
                   <h3 className="text-sm font-medium">检索元数据</h3>
@@ -620,7 +709,7 @@ export default function AdminPlaybooksPage() {
                     {(
                       [
                         ["来源会话", selected.sourceSessionId ?? "—"],
-                        ["提交人", selected.createdBy ?? "—"],
+                        ["提交人", submitterName(selected.createdBy)],
                         ["导入方式", selected.origin === "dingtalk" ? "钉钉文档导入" : "会话沉淀"],
                         ["来源标题", selected.sourceTitle ?? "（未记录）"],
                         ["创建时间", formatDateTime(selected.createdAt)],
@@ -753,6 +842,7 @@ export default function AdminPlaybooksPage() {
                 )}
               </Card>
               )}
+              </div>
             </div>
           )}
         </div>

@@ -485,6 +485,25 @@ describe("Playbooks (M4)", () => {
     expect(ids).not.toContain("type-sop");
   });
 
+  it("admin search-page includes unpublished entries while member search stays published-only", async () => {
+    const pending = (await submitDraft()).json<PlaybookInfo>();
+
+    const adminSearch = await instance.app.inject({
+      method: "GET",
+      url: `/api/admin/playbooks/search-page?q=${encodeURIComponent("对象名无效")}&limit=100`,
+      headers: { cookie: adminCookie },
+    });
+    expect(adminSearch.statusCode).toBe(200);
+    expect((adminSearch.json() as { hits: KnowledgeSearchHit[] }).hits.map((hit) => hit.id)).toContain(pending.id);
+
+    const memberSearch = await instance.app.inject({
+      method: "GET",
+      url: `/api/playbooks/search-page?q=${encodeURIComponent("对象名无效")}`,
+      headers: { cookie: aliceCookie },
+    });
+    expect((memberSearch.json() as { hits: KnowledgeSearchHit[] }).hits.map((hit) => hit.id)).not.toContain(pending.id);
+  });
+
   it("lets an admin correct metadata on a published entry, members cannot", async () => {
     const submitted = await submitDraft();
     const playbookId = submitted.json<PlaybookInfo>().id;

@@ -382,6 +382,16 @@ export function registerPlaybookRoutes(deps: { server: FastifyInstance; config: 
     return repo.listPlaybooks({ workspaceId: wid });
   });
 
+  /** Same retrieval engine as /playbooks/search-page, but across every status. */
+  server.get("/api/admin/playbooks/search-page", async (request) => {
+    const wid = workspaceOf(request, config);
+    const params = request.query as { q?: string; limit?: string };
+    return repo.searchKnowledgePaged(wid, params.q ?? "", {
+      limit: Number(params.limit ?? 200),
+      includeAllStatuses: true,
+    });
+  });
+
   server.get("/api/admin/knowledge/stats", async (request) => {
     return repo.knowledgeStats(workspaceOf(request, config));
   });

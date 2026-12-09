@@ -738,19 +738,28 @@ export class Repository {
    * Paged variant used by the knowledge UI. Results are ranked over a bounded
    * candidate set (`CANDIDATE_LIMIT`) and then sliced, so `total` is exact for
    * libraries up to that size and a lower bound beyond it — acceptable for the
-   * hundreds-of-entries target of this tool.
+   * hundreds-of-entries target of this tool. `includeAllStatuses` powers the
+   * admin review search (pending/rejected/offline included).
    */
   searchKnowledgePaged(
     workspaceId: string,
     query: string,
-    options: { limit?: number; offset?: number; product?: string | null; category?: string | null; type?: string | null } = {},
+    options: {
+      limit?: number;
+      offset?: number;
+      product?: string | null;
+      category?: string | null;
+      type?: string | null;
+      includeAllStatuses?: boolean;
+    } = {},
   ): { hits: KnowledgeSearchHit[]; total: number } {
-    const limit = Math.min(Math.max(options.limit ?? 5, 1), 50);
+    const limit = Math.min(Math.max(options.limit ?? 5, 1), options.includeAllStatuses ? 500 : 50);
     const offset = Math.max(options.offset ?? 0, 0);
     const normalized = normalizeSearchText(query);
     const baseTokens = normalized.split(/[\s,，、;；:：|]+/).filter(Boolean).slice(0, 8);
-    const filters = ["p.workspace_id = ?", "p.status = 'published'"];
+    const filters = ["p.workspace_id = ?"];
     const filterParams: unknown[] = [workspaceId];
+    if (!options.includeAllStatuses) filters.push("p.status = 'published'");
     if (options.product) {
       filters.push("p.product = ?");
       filterParams.push(options.product);
