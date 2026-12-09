@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { PageHeader } from "../../components/ui/page-header.tsx";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, Loader2, Search, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
@@ -102,15 +103,9 @@ function Knowledge() {
   const filtersActive = Boolean(params.type || params.product || params.category);
 
   return (
-    <div className="mx-auto w-full max-w-[1680px] px-4 py-6">
-      <header className="mb-3 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">知识库</h1>
-          <p className="mt-1 text-xs text-muted-foreground">
-            团队沉淀与历史导入的排查经验；按错误码、配置项、表名或症状检索。
-          </p>
-        </div>
-        <div className="flex items-center gap-1 border-b border-border">
+    <div className="mx-auto w-full max-w-[1600px] px-4 py-5">
+      <PageHeader title="知识库" description="团队沉淀与历史导入的排查经验；按错误码、配置项、表名或症状检索。" />
+      <div className="flex items-center gap-1 border-b border-border">
           {(
             [
               { key: "search" as Tab, label: "检索", count: total },
@@ -132,8 +127,7 @@ function Knowledge() {
               <span className="ml-1 text-xs text-muted-foreground">{item.count}</span>
             </button>
           ))}
-        </div>
-      </header>
+      </div>
 
       {tab === "search" && (
         <Card className="mb-3 p-3">

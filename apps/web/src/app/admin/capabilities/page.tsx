@@ -13,6 +13,7 @@ import { useConfirm } from "../../../components/ui/confirm-dialog.tsx";
 import { Badge } from "../../../components/ui/badge.tsx";
 import { Button } from "../../../components/ui/button.tsx";
 import { Card } from "../../../components/ui/card.tsx";
+import { PageHeader } from "../../../components/ui/page-header.tsx";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../../components/ui/dialog.tsx";
 import { EmptyState } from "../../../components/ui/empty-state.tsx";
 import { Input } from "../../../components/ui/input.tsx";
@@ -167,19 +168,17 @@ export default function AdminCapabilitiesPage() {
   };
 
   return (
-    <div className="grid gap-5">
-      <header className="flex flex-wrap items-center gap-2">
-        <div>
-          <h1 className="text-lg font-semibold">能力管理</h1>
-          <p className="mt-1 text-xs text-muted-foreground">
-            能力卡片 = 登录后可见的产品入口，绑定模型、工具白名单、Skills 与系统提示词。
-          </p>
-        </div>
-        <Button className="ml-auto" onClick={() => setEditing({ id: null, form: { ...EMPTY_FORM } })}>
-          <Plus />
-          新建能力
-        </Button>
-      </header>
+    <div className="mx-auto grid w-full max-w-[1600px] gap-5">
+      <PageHeader
+        title="能力管理"
+        description="能力卡片 = 登录后可见的产品入口，绑定模型、工具白名单、Skills 与系统提示词。"
+        actions={
+          <Button onClick={() => setEditing({ id: null, form: { ...EMPTY_FORM } })}>
+            <Plus />
+            新建能力
+          </Button>
+        }
+      />
 
       {editing && (
         <Dialog open onOpenChange={(open) => !open && setEditing(null)}>

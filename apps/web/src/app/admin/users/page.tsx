@@ -13,6 +13,7 @@ import { Alert, AlertDescription } from "../../../components/ui/alert.tsx";
 import { Badge } from "../../../components/ui/badge.tsx";
 import { Button } from "../../../components/ui/button.tsx";
 import { Card } from "../../../components/ui/card.tsx";
+import { PageHeader } from "../../../components/ui/page-header.tsx";
 import { EmptyState } from "../../../components/ui/empty-state.tsx";
 import { Input } from "../../../components/ui/input.tsx";
 import { Label } from "../../../components/ui/label.tsx";
@@ -105,13 +106,8 @@ export default function AdminUsersPage() {
   };
 
   return (
-    <div className="grid gap-5">
-      <header>
-        <h1 className="text-lg font-semibold">用户管理</h1>
-        <p className="mt-1 text-xs text-muted-foreground">
-          创建账号、启停用、调整角色与重置密码。新账号首次登录必须修改密码。
-        </p>
-      </header>
+    <div className="mx-auto grid w-full max-w-[1600px] gap-5">
+<PageHeader title="用户管理" description="创建账号、启停用、调整角色与重置密码。新账号首次登录必须修改密码。" />
 
       <CreateUserForm busy={createMutation.isPending} onCreate={(input) => createMutation.mutateAsync(input)} />
 

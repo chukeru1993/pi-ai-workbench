@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { PageHeader } from "../../components/ui/page-header.tsx";
 import { useQuery } from "@tanstack/react-query";
 import { FolderKanban, Loader2, MessagesSquare, Send, Sparkles, TrendingUp } from "lucide-react";
 import type { MemberStats, MemberStatsDay } from "@workbench/shared";
@@ -239,12 +240,9 @@ export default function StatsPage() {
   return (
     <RequireAuth>
       <AppShell>
-        <div className="mx-auto grid w-full max-w-5xl gap-4 p-4 md:p-6">
+        <div className="mx-auto grid w-full max-w-[1600px] gap-4 px-4 py-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h1 className="text-base font-semibold">统计查询</h1>
-              <p className="text-xs text-muted-foreground">只统计你自己发起的会话与提交的知识。</p>
-            </div>
+            <PageHeader title="统计查询" description="只统计你自己发起的会话与提交的知识。" />
             <div className="flex items-center gap-1.5">
               {RANGE_OPTIONS.map((option) => (
                 <button

@@ -7,6 +7,7 @@ import { apiClient } from "../../../lib/api.ts";
 import { queryKeys } from "../../../lib/query.ts";
 import { Badge } from "../../../components/ui/badge.tsx";
 import { Card } from "../../../components/ui/card.tsx";
+import { PageHeader } from "../../../components/ui/page-header.tsx";
 import { EmptyState } from "../../../components/ui/empty-state.tsx";
 import { Skeleton } from "../../../components/ui/skeleton.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../components/ui/table.tsx";
@@ -16,18 +17,12 @@ export default function AdminSkillsPage() {
   const skills = skillsQuery.data ?? [];
 
   return (
-    <div className="grid gap-5">
-      <header className="flex flex-wrap items-center gap-2">
-        <div>
-          <h1 className="text-lg font-semibold">Skill 清单</h1>
-          <p className="mt-1 text-xs text-muted-foreground">
-            一期 Skill 内容走服务器文件维护（resources/skills），本页只读；修改 SKILL.md 后对新建会话生效。
-          </p>
-        </div>
-        <Badge variant="secondary" className="ml-auto">
-          {skills.length}
-        </Badge>
-      </header>
+    <div className="mx-auto grid w-full max-w-[1600px] gap-5">
+      <PageHeader
+        title="Skill 清单"
+        description="一期 Skill 内容走服务器文件维护（resources/skills），本页只读；修改 SKILL.md 后对新建会话生效。"
+        actions={<Badge variant="secondary">{skills.length}</Badge>}
+      />
 
       <Card className="p-2 sm:p-4">
         {skillsQuery.isLoading ? (

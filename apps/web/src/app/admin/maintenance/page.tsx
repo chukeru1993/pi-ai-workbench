@@ -8,6 +8,7 @@ import { apiClient, type BackupEntryView, type CleanupResult, type OrphanReport 
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import { Card } from "../../../components/ui/card";
+import { PageHeader } from "../../../components/ui/page-header";
 import { useConfirm } from "../../../components/ui/confirm-dialog";
 
 const formatBytes = (bytes: number): string =>
@@ -123,34 +124,29 @@ export default function MaintenancePage() {
   });
 
   return (
-    <div className="mx-auto grid w-full max-w-6xl gap-4 p-4 md:p-6">
+    <div className="mx-auto grid w-full max-w-[1600px] gap-4">
       {dialog}
-      <Card className="p-5">
-        <div className="flex flex-wrap items-start gap-3">
-          <div className="grid flex-1 gap-1">
-            <h1 className="flex items-center gap-2 text-base font-semibold">
-              <DatabaseBackup className="size-4" />
-              数据维护
-            </h1>
-            <p className="text-xs text-muted-foreground">
-              左侧清理 data/ 下不再被数据库引用的文件（判定只依据 agent_sessions 的{" "}
-              <code className="font-mono">session_file</code> / <code className="font-mono">cwd</code>{" "}
-              字段与现存会话 id）；右侧把数据库、会话、知识库、附件等有价值内容打包备份到
-              data/backups/。知识库自有图片（data/knowledge/）不参与清理、参与备份。
-            </p>
-          </div>
+      <PageHeader
+        title={
+          <span className="flex items-center gap-2">
+            <DatabaseBackup className="size-4" />
+            数据维护
+          </span>
+        }
+        description="左侧清理 data/ 下不再被数据库引用的文件（判定只依据 agent_sessions 的 session_file / cwd 字段与现存会话 id）；右侧把数据库、会话、知识库、附件等有价值内容打包备份到 data/backups/。知识库自有图片不参与清理、参与备份。"
+        actions={
           <Button variant="outline" size="sm" onClick={() => scanQuery.refetch()} disabled={scanQuery.isFetching}>
             {scanQuery.isFetching && <Loader2 className="size-3 animate-spin" />}
             重新扫描
           </Button>
-        </div>
-        {scanQuery.isError && (
-          <p className="mt-3 flex items-center gap-1.5 rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">
-            <FileWarning className="size-3.5" />
-            扫描失败：{scanQuery.error instanceof Error ? scanQuery.error.message : String(scanQuery.error)}
-          </p>
-        )}
-      </Card>
+        }
+      />
+      {scanQuery.isError && (
+        <p className="flex items-center gap-1.5 rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          <FileWarning className="size-3.5" />
+          扫描失败：{scanQuery.error instanceof Error ? scanQuery.error.message : String(scanQuery.error)}
+        </p>
+      )}
 
       <div className="grid items-start gap-4 lg:grid-cols-2">
         {/* 左：孤儿清理 */}

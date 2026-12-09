@@ -11,6 +11,7 @@ import { useConfirm } from "../../../components/ui/confirm-dialog.tsx";
 import { Badge } from "../../../components/ui/badge.tsx";
 import { Button } from "../../../components/ui/button.tsx";
 import { Card } from "../../../components/ui/card.tsx";
+import { PageHeader } from "../../../components/ui/page-header.tsx";
 import { EmptyState } from "../../../components/ui/empty-state.tsx";
 import { Input } from "../../../components/ui/input.tsx";
 import { Skeleton } from "../../../components/ui/skeleton.tsx";
@@ -89,13 +90,8 @@ export default function AdminTaxonomyPage() {
   };
 
   return (
-    <div className="grid max-w-3xl gap-5">
-      <header>
-        <h1 className="text-lg font-semibold">知识分类</h1>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {currentTypeLabel}用于归档归类和检索过滤；别名用于无 embedding 时的关键词扩展。
-        </p>
-      </header>
+    <div className="mx-auto grid w-full max-w-[1600px] gap-5">
+<PageHeader title="知识分类" description={`${currentTypeLabel}用于归档归类和检索过滤；别名用于无 embedding 时的关键词扩展。`} />
 
       <Card className="p-4">
         <div className="flex flex-wrap items-center gap-2">

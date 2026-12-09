@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
+import { PageHeader } from "../components/ui/page-header.tsx";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -70,17 +71,18 @@ function CapabilityCenter() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-8">
-      <section className="mb-8">
-        <h1 className="text-2xl font-semibold tracking-tight">你好，{me?.user.displayName}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">选择一个能力开始工作，或继续最近的会话。</p>
-      </section>
+    <div className="mx-auto w-full max-w-[1600px] px-4 py-5">
+      <PageHeader
+        title={`你好，${me?.user.displayName}`}
+        description="选择一个能力开始工作，或继续最近的会话。"
+      />
 
-      {me?.devMode && (
-        <div className="mb-6 rounded-lg border border-warning/30 bg-warning/5 px-4 py-2.5 text-xs text-warning">
-          当前为开发单用户模式（WORKBENCH_DEV_AUTH）。团队部署请关闭该模式并使用账号登录。
-        </div>
-      )}
+      <div className="mt-5">
+        {me?.devMode && (
+          <div className="mb-6 rounded-lg border border-warning/30 bg-warning/5 px-4 py-2.5 text-xs text-warning">
+            当前为开发单用户模式（WORKBENCH_DEV_AUTH）。团队部署请关闭该模式并使用账号登录。
+          </div>
+        )}
 
       <section>
         <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -188,6 +190,7 @@ function CapabilityCenter() {
           </Card>
         )}
       </section>
+      </div>
     </div>
   );
 }
