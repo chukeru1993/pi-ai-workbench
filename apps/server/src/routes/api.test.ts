@@ -266,7 +266,7 @@ describe("Server API (vertical flow)", () => {
       modelProvider: "deepseek",
       modelId: "deepseek-flash",
       tools: ["read"],
-      skills: ["research"],
+      skills: ["knowledge-search"],
     });
 
     const created = await instance.app.inject({
@@ -281,7 +281,7 @@ describe("Server API (vertical flow)", () => {
     expect(fake.lastProfile).toMatchObject({
       model: { provider: "deepseek", modelId: "deepseek-flash" },
       tools: ["read"],
-      skills: ["research"],
+      skills: ["knowledge-search"],
     });
   });
 
@@ -389,15 +389,15 @@ describe("Server API (vertical flow)", () => {
     const updated = await instance.app.inject({
       method: "PUT",
       url: "/api/workspaces/default/profiles/default",
-      payload: { name: "Default", tools: ["read"], skills: ["research", "writing"] },
+      payload: { name: "Default", tools: ["read"], skills: ["knowledge-search", "playbook-distill"] },
     });
     expect(updated.statusCode).toBe(200);
-    expect(updated.json()).toMatchObject({ skills: ["research", "writing"], tools: ["read"] });
+    expect(updated.json()).toMatchObject({ skills: ["knowledge-search", "playbook-distill"], tools: ["read"] });
 
     const settings = (await instance.app.inject({ method: "GET", url: "/api/workspaces/default/settings" })).json() as {
       profiles: Array<{ id: string; skills: string[] }>;
     };
-    expect(settings.profiles.find((p) => p.id === "default")?.skills).toEqual(["research", "writing"]);
+    expect(settings.profiles.find((p) => p.id === "default")?.skills).toEqual(["knowledge-search", "playbook-distill"]);
   });
 
   it("returns task detail with execution record (P2)", async () => {
@@ -443,7 +443,7 @@ describe("Server API (vertical flow)", () => {
     expect(settings.statusCode).toBe(200);
     // M2: skills must come from resources/skills, not be tools in disguise.
     const body = settings.json() as { skills: Array<{ name: string; description: string }>; tools: Array<{ name: string }> };
-    expect(body.skills.map((s) => s.name)).toContain("research");
+    expect(body.skills.map((s) => s.name)).toContain("knowledge-search");
     expect(body.skills.every((s) => s.description.length > 0)).toBe(true);
     expect(body.tools.map((t) => t.name)).not.toContain("research");
   });

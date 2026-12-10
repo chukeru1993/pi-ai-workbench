@@ -1603,6 +1603,9 @@ function toTaskInfo(row: TaskRow): TaskInfo {
   };
 }
 
+/** 已下线的初始测试 Skill：过滤历史引用，避免发布校验报「Skill 不存在」。 */
+const RETIRED_SKILLS = new Set(["development", "productivity", "research", "writing"]);
+
 function toAgentProfileInfo(row: AgentProfileRow): AgentProfileInfo {
   return {
     id: row.id,
@@ -1612,7 +1615,7 @@ function toAgentProfileInfo(row: AgentProfileRow): AgentProfileInfo {
     modelId: row.modelId,
     // db_describe 已下线：过滤历史白名单里的残留，避免发布校验报「工具不存在」。
     tools: safeParseArray(row.toolsJson).filter((tool) => tool !== "db_describe"),
-    skills: safeParseArray(row.skillsJson),
+    skills: safeParseArray(row.skillsJson).filter((skill) => !RETIRED_SKILLS.has(skill)),
     systemPrompt: row.systemPrompt,
   };
 }

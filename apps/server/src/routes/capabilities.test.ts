@@ -56,9 +56,9 @@ describe("Capability cards (M2)", () => {
       skillsRoot: join(dir, "resources", "skills"),
       authPath: join(dir, "secure/auth.json"),
     };
-    const researchDir = join(config.skillsRoot, "research");
-    mkdirSync(researchDir, { recursive: true });
-    writeFileSync(join(researchDir, "SKILL.md"), "---\nname: research\ndescription: 研究\n---\n\n# Research\n");
+    const demoDir = join(config.skillsRoot, "demo-skill");
+    mkdirSync(demoDir, { recursive: true });
+    writeFileSync(join(demoDir, "SKILL.md"), "---\nname: demo-skill\ndescription: 研究\n---\n\n# Demo\n");
     const database = createDatabase({ file: config.dbFile });
     runtime = new StubRuntime();
     instance = await createApp({ config, database, runtime });
@@ -89,7 +89,7 @@ describe("Capability cards (M2)", () => {
         category: "数据",
         intro: "描述你的查询需求，我来生成 SQL Server 脚本。",
         examples: ["查询当前在院患者名单"],
-        profile: { skills: ["research"], tools: ["read", "grep", "find", "ls"], systemPrompt: "你是 HIS 查询助手。" },
+        profile: { skills: ["demo-skill"], tools: ["read", "grep", "find", "ls"], systemPrompt: "你是 HIS 查询助手。" },
         ...overrides,
       },
     });
@@ -107,7 +107,7 @@ describe("Capability cards (M2)", () => {
     expect(adminRead.statusCode).toBe(200);
 
     const badSkill = await instance.app.inject({ method: "POST", url: `/api/admin/capabilities/${card.id}/status`, headers: admin(), payload: { status: "published" } });
-    expect(badSkill.statusCode).toBe(200); // research exists + credentials overridden
+    expect(badSkill.statusCode).toBe(200); // demo-skill exists + credentials overridden
     const unknown = await createCard({ name: "坏卡片", profile: { skills: ["does-not-exist"] } });
     const blocked = await instance.app.inject({ method: "POST", url: `/api/admin/capabilities/${unknown.id}/status`, headers: admin(), payload: { status: "published" } });
     expect(blocked.statusCode).toBe(400);
@@ -211,7 +211,7 @@ describe("Capability cards (M2)", () => {
   it("publish gate rejects tool names the runtime cannot register", async () => {
     const card = await createCard({
       name: "工具名写错的卡片",
-      profile: { skills: ["research"], tools: ["read", "search_playbookz"] },
+      profile: { skills: ["demo-skill"], tools: ["read", "search_playbookz"] },
     });
     const blocked = await instance.app.inject({
       method: "POST",
@@ -249,7 +249,7 @@ describe("Capability cards (M2)", () => {
     expect(session.capabilityId).toBe(card.id);
     expect(session.agentProfileId).toBe(card.profileId);
     expect(session.name).toBe("自然语言转 SQL");
-    expect(runtime.lastProfile).toMatchObject({ skills: ["research"], systemPrompt: "你是 HIS 查询助手。" });
+    expect(runtime.lastProfile).toMatchObject({ skills: ["demo-skill"], systemPrompt: "你是 HIS 查询助手。" });
 
     await instance.app.inject({ method: "POST", url: `/api/admin/capabilities/${card.id}/status`, headers: admin(), payload: { status: "offline" } });
     const offlineLaunch = await instance.app.inject({ method: "POST", url: "/api/workspaces/team/sessions", headers: member(), payload: { capabilityId: card.id } });
@@ -265,7 +265,7 @@ describe("Capability cards (M2)", () => {
       method: "PUT",
       url: `/api/admin/capabilities/${card.id}`,
       headers: admin(),
-      payload: { name: "SQL 生成", intro: "新引导", examples: ["a", "b"], profile: { skills: ["research"], systemPrompt: "新人设" } },
+      payload: { name: "SQL 生成", intro: "新引导", examples: ["a", "b"], profile: { skills: ["demo-skill"], systemPrompt: "新人设" } },
     });
     expect(updated.statusCode).toBe(200);
     expect(updated.json().name).toBe("SQL 生成");
@@ -274,8 +274,8 @@ describe("Capability cards (M2)", () => {
 
     const skills = await instance.app.inject({ method: "GET", url: "/api/admin/skills", headers: admin() });
     expect(skills.statusCode).toBe(200);
-    const research = skills.json().find((s: { name: string }) => s.name === "research");
-    expect(research.referencedBy).toContain("SQL 生成");
+    const demo = skills.json().find((s: { name: string }) => s.name === "demo-skill");
+    expect(demo.referencedBy).toContain("SQL 生成");
     const memberSkills = await instance.app.inject({ method: "GET", url: "/api/admin/skills", headers: member() });
     expect(memberSkills.statusCode).toBe(403);
 
@@ -286,7 +286,7 @@ describe("Capability cards (M2)", () => {
   });
 
   it("admin creates, reads and updates SKILL.md; members are blocked", async () => {
-    const draft = "---\nname: demo-skill\ndescription: 演示\n---\n\n# Demo\n";
+    const draft = "---\nname: created-skill\ndescription: 演示\n---\n\n# Demo\n";
     const created = await instance.app.inject({
       method: "POST",
       url: "/api/admin/skills",
@@ -294,20 +294,20 @@ describe("Capability cards (M2)", () => {
       payload: { content: draft },
     });
     expect(created.statusCode).toBe(201);
-    expect(created.json()).toEqual({ folder: "demo-skill", name: "demo-skill" });
+    expect(created.json()).toEqual({ folder: "created-skill", name: "created-skill" });
 
-    const read = await instance.app.inject({ method: "GET", url: "/api/admin/skills/demo-skill/file", headers: admin() });
+    const read = await instance.app.inject({ method: "GET", url: "/api/admin/skills/created-skill/file", headers: admin() });
     expect(read.json().content).toContain("# Demo");
 
-    const updatedContent = "---\nname: demo-skill\ndescription: 新描述\n---\n\n# Demo v2\n";
+    const updatedContent = "---\nname: created-skill\ndescription: 新描述\n---\n\n# Demo v2\n";
     const updated = await instance.app.inject({
       method: "PUT",
-      url: "/api/admin/skills/demo-skill/file",
+      url: "/api/admin/skills/created-skill/file",
       headers: admin(),
       payload: { content: updatedContent },
     });
     expect(updated.statusCode).toBe(200);
-    const readAfter = await instance.app.inject({ method: "GET", url: "/api/admin/skills/demo-skill/file", headers: admin() });
+    const readAfter = await instance.app.inject({ method: "GET", url: "/api/admin/skills/created-skill/file", headers: admin() });
     expect(readAfter.json().content).toContain("# Demo v2");
 
     const duplicate = await instance.app.inject({

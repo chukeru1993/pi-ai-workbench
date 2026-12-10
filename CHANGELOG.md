@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.8.6] - 2026-12-10
+
+### Added
+
+- **EMR 代码排查 Skill**：新增 `emr-code-investigation`，面向 .NET 电子病历系统；流程为「先查知识库，未命中再按窗体/页面或异常堆栈定位 → 事件处理 → 服务层 → SQL」，代码根目录、入口文件、模块映射、日志位置留占位待补全。
+- **平台新 HIS 代码排查 Skill**：新增 `platform-his-code-investigation`，面向 Java / Spring 系统；按接口路径、页面名或异常堆栈定位 Controller/Service/Mapper 与 SQL，覆盖 MyBatis、Oracle 方言、事务、连接池等常见问题，代码位置留占位待补全。
+
+### Removed
+
+- **初始测试 Skill 下线**：移除 `development`、`productivity`、`research`、`writing` 四个初始示例 Skill；历史能力引用在读取 Profile 时自动过滤，避免发布校验报「Skill 不存在」。
+
 ## [0.8.5] - 2026-12-10
 
 ### Removed
