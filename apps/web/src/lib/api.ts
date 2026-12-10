@@ -247,6 +247,18 @@ export const apiClient = {
         method: "POST",
         body: JSON.stringify({ action: "approve", ...input }),
       }),
+    /** 整篇 Markdown（仅导入条目）：编辑器打开时拉取。 */
+    playbookSource: (id: string) =>
+      api<{ id: string; markdown: string; updatedAt: string }>(`/admin/playbooks/${id}/source`),
+    /** 保存整篇 Markdown：解析校验通过后回写全部字段与检索索引。 */
+    savePlaybookSource: (id: string, markdown: string) =>
+      api<PlaybookInfo>(`/admin/playbooks/${id}/source`, { method: "PUT", body: JSON.stringify({ markdown }) }),
+    /** 补图：base64 → 落盘 data/knowledge/<id>/ → 追加图片清单。 */
+    uploadPlaybookImage: (id: string, fileName: string, data: string) =>
+      api<{ file: string; sizeBytes: number }>(`/admin/playbooks/${id}/images`, {
+        method: "POST",
+        body: JSON.stringify({ fileName, data }),
+      }),
     stalePlaybooks: () => api<PlaybookInfo[]>("/admin/playbooks/stale"),
     verifyPlaybook: (id: string) =>
       api<PlaybookInfo>(`/admin/playbooks/${id}/verify`, { method: "POST", body: "{}" }),

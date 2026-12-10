@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  FilePenLine,
   GitCompare,
   Loader2,
   Pencil,
@@ -20,6 +21,7 @@ import { formatDateTime } from "../../../lib/format.ts";
 import { queryKeys } from "../../../lib/query.ts";
 import { cn } from "../../../lib/utils.ts";
 import { PlaybookForm } from "../../../components/PlaybookForm.tsx";
+import { KnowledgeEditorDialog } from "../../../components/knowledge/knowledge-editor-dialog.tsx";
 import { KnowledgeListItem } from "../../../components/knowledge/knowledge-list-item.tsx";
 import { TYPE_OPTIONS } from "../../../components/knowledge/labels.ts";
 import { PlaybookDetail } from "../../../components/knowledge/playbook-detail.tsx";
@@ -130,6 +132,7 @@ export default function AdminPlaybooksPage() {
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<PlaybookInfo | null>(null);
   const [editing, setEditing] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
 
   const [type, setType] = useState<string>("");
   const [product, setProduct] = useState("");
@@ -728,15 +731,15 @@ export default function AdminPlaybooksPage() {
                   </div>
 
                   {selected.origin === "dingtalk" && (
-                    <p className="mt-3 flex items-start gap-1.5 rounded-md bg-muted/60 px-3 py-2 text-[11px] text-muted-foreground">
-                      <Sparkles className="mt-0.5 size-3 shrink-0" />
-                      <span>
-                        该条目由钉钉文档导入：正文与图片按原文保留，
-                        <strong className="font-medium text-foreground">不支持在此处编辑正文</strong>。若要修改正文，请改归档
-                        Markdown 后用 <code className="font-mono">scripts/import-knowledge.mjs</code> 重新导入（幂等，会覆盖本条）。
-                        元数据由 AI 生成，建议核对标签与错误码后勾选「已校对」。
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <Button size="sm" variant="outline" onClick={() => setEditorOpen(true)}>
+                        <FilePenLine className="size-3.5" />
+                        编辑正文
+                      </Button>
+                      <span className="text-[11px] text-muted-foreground">
+                        整篇 Markdown 编辑：保存后正文与检索索引一并更新，图片可随正文补传。元数据由 AI 生成，建议核对后勾选「已校对」。
                       </span>
-                    </p>
+                    </div>
                   )}
               </Card>
               </>
@@ -847,6 +850,19 @@ export default function AdminPlaybooksPage() {
           )}
         </div>
       </div>
+
+      {selected && (
+        <KnowledgeEditorDialog
+          playbookId={selected.id}
+          title={selected.title}
+          open={editorOpen}
+          onOpenChange={setEditorOpen}
+          onSaved={(playbook) => {
+            setSelected(playbook);
+            invalidate();
+          }}
+        />
+      )}
 
       <Dialog open={Boolean(preview)} onOpenChange={(open) => !open && setPreview(null)}>
         <DialogContent className="max-w-3xl">

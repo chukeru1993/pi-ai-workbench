@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, copyFileSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, copyFileSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, extname, resolve } from "node:path";
 
 /** Content type for the image formats the importer produces. */
@@ -50,4 +50,27 @@ export function readKnowledgeImage(
   const absolute = resolve(knowledgeRoot, playbookId, name);
   if (!existsSync(absolute)) return null;
   return readFileSync(absolute);
+}
+
+/** 编辑器补图：写入 base64 图片到条目目录，返回落盘文件名。 */
+export function writeKnowledgeImage(input: {
+  knowledgeRoot: string;
+  playbookId: string;
+  fileName: string;
+  bytes: Buffer;
+}): { file: string; sizeBytes: number } {
+  const rawExt = extname(input.fileName).toLowerCase();
+  const ext = [".png", ".jpg", ".jpeg", ".webp", ".gif"].includes(rawExt) ? rawExt : ".png";
+  const dir = resolve(input.knowledgeRoot, input.playbookId);
+  mkdirSync(dir, { recursive: true });
+  const base = basename(input.fileName, rawExt).replace(/[^\w\u4e00-\u9fa5-]+/g, "-").slice(0, 40) || "image";
+  let file = `${base}${ext}`;
+  let index = 1;
+  while (existsSync(resolve(dir, file))) {
+    file = `${base}-${index}${ext}`;
+    index += 1;
+  }
+  const target = resolve(dir, file);
+  writeFileSync(target, input.bytes);
+  return { file, sizeBytes: statSync(target).size };
 }

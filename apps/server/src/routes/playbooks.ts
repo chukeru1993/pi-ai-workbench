@@ -1,8 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { imageMimeType, readKnowledgeImage, storeKnowledgeFile } from "../knowledge-images.ts";
+import { imageMimeType, readKnowledgeImage, storeKnowledgeFile, writeKnowledgeImage } from "../knowledge-images.ts";
 import { resolveStoredPath } from "../storage-paths.ts";
 import { ConflictError, NotFoundError, Repository, type WorkbenchDatabase } from "@workbench/database";
+import {
+  KNOWLEDGE_TYPES,
+  parseKnowledgeEntry,
+  renderKnowledgeMd,
+  validateKnowledge,
+} from "@workbench/shared";
 import type {
   KnowledgeEvidence,
   KnowledgeEvidenceMessage,
@@ -472,6 +478,131 @@ export function registerPlaybookRoutes(deps: { server: FastifyInstance; config: 
    * Correct classification metadata on any entry (including published imports)
    * and flag it as human-verified. Content is untouched — that's the PATCH above.
    */
+  // ---- Admin：导入条目整篇 MD 编辑与补图（导入后数据库是唯一真相源） ----
+
+  server.get("/api/admin/playbooks/:id/source", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const wid = workspaceOf(request, config);
+    const playbook = repo.getPlaybook(wid, id);
+    if (!playbook) return fail(reply, 404, `Playbook ${id} not found`);
+    if (playbook.origin !== "dingtalk" || !playbook.bodyMd) {
+      return fail(reply, 400, "仅导入（钉钉）条目支持整篇 Markdown 编辑");
+    }
+    return {
+      id,
+      markdown: renderKnowledgeMd({
+        title: playbook.title,
+        type: playbook.type,
+        product: playbook.product,
+        category: playbook.category,
+        tags: playbook.tags,
+        errorCodes: playbook.errorCodes,
+        sourceUrl: playbook.sourceUrl,
+        sourceTitle: playbook.sourceTitle,
+        confidence: playbook.confidence,
+        bodyMd: playbook.bodyMd,
+        images: playbook.images,
+      }),
+      updatedAt: playbook.updatedAt,
+    };
+  });
+
+  server.put("/api/admin/playbooks/:id/source", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const wid = workspaceOf(request, config);
+    const playbook = repo.getPlaybook(wid, id);
+    if (!playbook) return fail(reply, 404, `Playbook ${id} not found`);
+    if (playbook.origin !== "dingtalk" || !playbook.bodyMd) {
+      return fail(reply, 400, "仅导入（钉钉）条目支持整篇 Markdown 编辑");
+    }
+    const body = (request.body ?? {}) as { markdown?: unknown };
+    const markdown = typeof body.markdown === "string" ? body.markdown : "";
+    if (markdown.trim().length < 20) return fail(reply, 400, "内容过短，未保存");
+
+    let parsed: ReturnType<typeof parseKnowledgeEntry>;
+    try {
+      parsed = parseKnowledgeEntry(markdown);
+    } catch (error) {
+      return fail(reply, 400, `Markdown 解析失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+    const knownFiles = playbook.images.map((image) => image.file);
+    const validation = validateKnowledge(
+      { meta: parsed.meta, body: parsed.entry.bodyMd, sections: parsed.sections, captions: parsed.captions },
+      knownFiles,
+    );
+    if (validation.errors.length) return fail(reply, 400, validation.errors.join("；"));
+    if (!(KNOWLEDGE_TYPES as readonly string[]).includes(parsed.entry.type)) {
+      return fail(reply, 400, `type 非法：${parsed.entry.type}`);
+    }
+
+    // 图片登记以「正文/说明中仍被引用」为准：删掉引用的图从清单移除（文件留在磁盘，可由维护页清理）
+    const images = [...parsed.captions.entries()].map(([path, caption]) => ({
+      file: path.replace(/^img\//, ""),
+      caption: caption || null,
+    }));
+
+    const updated = repo.updatePlaybook(wid, id, {
+      title: parsed.entry.title,
+      type: parsed.entry.type as PlaybookInfo["type"],
+      symptom: parsed.entry.symptom,
+      scope: parsed.entry.scope,
+      rootCause: parsed.entry.rootCause,
+      steps: parsed.entry.steps,
+      solution: parsed.entry.solution,
+      commands: parsed.entry.commands,
+      notes: parsed.entry.notes,
+      product: parsed.entry.product,
+      category: parsed.entry.category,
+      tags: parsed.entry.tags,
+      errorCodes: parsed.entry.errorCodes,
+      bodyMd: parsed.entry.bodyMd,
+      images,
+      sourceUrl: parsed.entry.sourceUrl,
+      sourceTitle: parsed.entry.sourceTitle,
+      confidence: parsed.entry.confidence as PlaybookInfo["confidence"],
+    });
+    repo.appendAudit({
+      workspaceId: playbook.workspaceId,
+      userId: request.principal?.userId,
+      action: "playbook.source_edit",
+      resourceType: "playbook",
+      resourceId: id,
+      detail: `图片 ${images.length} · 步骤 ${parsed.entry.steps.length}`,
+    });
+    return updated;
+  });
+
+  server.post("/api/admin/playbooks/:id/images", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const wid = workspaceOf(request, config);
+    const playbook = repo.getPlaybook(wid, id);
+    if (!playbook) return fail(reply, 404, `Playbook ${id} not found`);
+    const body = (request.body ?? {}) as { fileName?: unknown; data?: unknown };
+    const fileName = typeof body.fileName === "string" ? body.fileName : "";
+    const data = typeof body.data === "string" ? body.data : "";
+    if (!data) return fail(reply, 400, "data（base64）不能为空");
+    const bytes = Buffer.from(data.replace(/^data:[^;]+;base64,/, ""), "base64");
+    if (!bytes.length) return fail(reply, 400, "图片内容为空");
+    if (bytes.length > 8 * 1024 * 1024) return fail(reply, 413, "单张图片不能超过 8MB");
+    const stored = writeKnowledgeImage({
+      knowledgeRoot: config.knowledgeRoot,
+      playbookId: id,
+      fileName: fileName || "image.png",
+      bytes,
+    });
+    const nextImages = [...playbook.images, { file: stored.file, caption: null }];
+    repo.updatePlaybook(wid, id, { images: nextImages });
+    repo.appendAudit({
+      workspaceId: playbook.workspaceId,
+      userId: request.principal?.userId,
+      action: "playbook.image_add",
+      resourceType: "playbook",
+      resourceId: id,
+      detail: `${stored.file} ${stored.sizeBytes}B`,
+    });
+    return { file: stored.file, sizeBytes: stored.sizeBytes };
+  });
+
   server.patch("/api/admin/playbooks/:id/metadata", async (request, reply) => {
     const { id } = request.params as { id: string };
     const wid = workspaceOf(request, config);

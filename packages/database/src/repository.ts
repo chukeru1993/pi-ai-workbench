@@ -608,7 +608,11 @@ export class Repository {
    * the content but preserves reviewer state and usage counters. The caller owns
    * the image files; this only records the inventory.
    */
-  upsertImportedPlaybook(input: {
+  /**
+   * 新增导入条目。**只插入，不覆盖**：同 id 已存在时返回 skipped，
+   * 避免"重导"悄悄冲掉后台编辑器的人工修订（导入后数据库是唯一真相源）。
+   */
+  insertImportedPlaybook(input: {
     id: string;
     workspaceId: string;
     title: string;
@@ -632,42 +636,11 @@ export class Repository {
     sectionPath?: string | null;
     prerequisite?: string | null;
     createdBy?: string | null;
-  }): { created: boolean } {
+  }): { created: boolean; skipped: boolean } {
     const existing = this.getPlaybook(input.workspaceId, input.id);
-    if (!existing) {
-      this.createPlaybook({ ...input, origin: "dingtalk", status: "published" });
-      return { created: true };
-    }
-    this.w.db
-      .update(playbooks)
-      .set({
-        title: input.title,
-        type: input.type,
-        symptom: input.symptom ?? null,
-        scope: input.scope ?? null,
-        rootCause: input.rootCause ?? null,
-        stepsJson: JSON.stringify(input.steps ?? []),
-        solution: input.solution ?? null,
-        commands: input.commands ?? null,
-        notes: input.notes ?? null,
-        product: input.product ?? null,
-        category: input.category ?? null,
-        tagsJson: JSON.stringify(input.tags ?? []),
-        errorCodesJson: JSON.stringify(input.errorCodes ?? []),
-        bodyMd: input.bodyMd ?? null,
-        imagesJson: input.images?.length ? JSON.stringify(input.images) : null,
-        sourceUrl: input.sourceUrl ?? null,
-        sourceTitle: input.sourceTitle ?? null,
-        confidence: input.confidence ?? null,
-        sectionPath: input.sectionPath ?? null,
-        prerequisite: input.prerequisite ?? null,
-        origin: "dingtalk",
-        // Reviewer state and counters survive a re-import on purpose.
-        updatedAt: now(),
-      })
-      .where(and(eq(playbooks.workspaceId, input.workspaceId), eq(playbooks.id, input.id)))
-      .run();
-    return { created: false };
+    if (existing) return { created: false, skipped: true };
+    this.createPlaybook({ ...input, origin: "dingtalk", status: "published" });
+    return { created: true, skipped: false };
   }
 
   listPlaybooks(filter: { workspaceId?: string; status?: PlaybookInfo["status"]; createdBy?: string }): PlaybookInfo[] {
@@ -684,6 +657,7 @@ export class Repository {
     id: string,
     patch: Partial<{
       title: string;
+      type: PlaybookInfo["type"];
       symptom: string | null;
       scope: string | null;
       rootCause: string | null;
@@ -693,6 +667,11 @@ export class Repository {
       notes: string | null;
       product: string | null;
       category: string | null;
+      bodyMd: string | null;
+      images: KnowledgeImage[];
+      sourceUrl: string | null;
+      sourceTitle: string | null;
+      confidence: PlaybookInfo["confidence"];
       tags: string[];
       errorCodes: string[];
       version: number;
@@ -710,13 +689,14 @@ export class Repository {
     }>,
   ): PlaybookInfo {
     if (!this.getPlaybook(workspaceId, id)) throw new NotFoundError(`Playbook ${id} not found`);
-    const { steps, tags, errorCodes, evidence, ...rest } = patch;
+    const { steps, tags, errorCodes, evidence, images, ...rest } = patch;
     this.w.db
       .update(playbooks)
       .set({
         ...rest,
         ...(steps ? { stepsJson: JSON.stringify(steps) } : {}),
         ...(tags ? { tagsJson: JSON.stringify(tags) } : {}),
+        ...(images !== undefined ? { imagesJson: images.length ? JSON.stringify(images) : null } : {}),
         ...(errorCodes ? { errorCodesJson: JSON.stringify(errorCodes) } : {}),
         ...(evidence !== undefined ? { evidenceJson: evidence ? JSON.stringify(evidence) : null } : {}),
         updatedAt: now(),

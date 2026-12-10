@@ -556,3 +556,6 @@ export interface SendMessageResult {
   taskId: string;
   queued: boolean;
 }
+
+/** 知识条目 Markdown 解析/序列化（导入器与后台编辑器共用）。 */
+export * from "./knowledge-md.ts";

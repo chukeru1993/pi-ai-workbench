@@ -747,3 +747,141 @@ describe("Playbooks (M4)", () => {
     expect(served.statusCode).toBe(200);
   });
 });
+describe("导入条目整篇 Markdown 编辑（v0.8.0）", () => {
+  let dir: string;
+  let instance: Awaited<ReturnType<typeof createApp>>;
+  let adminCookie: string;
+  let repo: Repository;
+  const IMPORTED_ID = "kb-testimported";
+  const BODY = [
+    "## 适用范围",
+    "",
+    "门诊分诊叫号子系统。",
+    "",
+    "## 操作步骤",
+    "",
+    "1. 配置 80090010 为启用",
+    "",
+    "   ![屏上每列显示一个医生](img/01-1.png)",
+    "",
+    "## 注意事项",
+    "",
+    "- 显示人数设得多字体小",
+    "",
+  ].join("\n");
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), "workbench-source-edit-"));
+    const config = {
+      ...loadConfig(),
+      devAuth: false,
+      dataRoot: dir,
+      dbFile: join(dir, "test.db"),
+      sessionRoot: join(dir, "sessions"),
+      workspaceRoot: join(dir, "workspaces"),
+      uploadRoot: join(dir, "uploads"),
+      knowledgeRoot: join(dir, "knowledge"),
+      authPath: join(dir, "secure/auth.json"),
+    };
+    const database = createDatabase({ file: config.dbFile });
+    instance = await createApp({ config, database, runtime: new StubRuntime() });
+    instance.auth.seedAdmin("admin", "admin-pass-123");
+    adminCookie = cookieOf(await instance.app.inject({ method: "POST", url: "/api/auth/login", payload: { username: "admin", password: "admin-pass-123" } }));
+    repo = new Repository(database);
+    // 落盘一张图片，模拟导入后的条目
+    mkdirSync(join(dir, "knowledge", IMPORTED_ID), { recursive: true });
+    writeFileSync(join(dir, "knowledge", IMPORTED_ID, "01-1.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    repo.insertImportedPlaybook({
+      id: IMPORTED_ID,
+      workspaceId: "team",
+      title: "分诊叫号屏启用多医生模式（80090010）",
+      type: "config",
+      scope: "门诊分诊叫号子系统。",
+      steps: ["配置 80090010 为启用"],
+      notes: "显示人数设得多字体小",
+      product: "门诊分诊叫号子系统",
+      category: "功能配置",
+      tags: ["80090010"],
+      errorCodes: [],
+      bodyMd: BODY,
+      images: [{ file: "01-1.png", caption: "屏上每列显示一个医生" }],
+      sourceUrl: null,
+      sourceTitle: "分诊叫号屏幕实现多个医生多个候诊病人模式",
+      confidence: "high",
+    });
+  });
+
+  afterEach(async () => {
+    await instance.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("GET source 返回可编辑的整篇 Markdown，且能原样解析回同一字段", async () => {
+    const res = await instance.app.inject({ method: "GET", url: `/api/admin/playbooks/${IMPORTED_ID}/source`, headers: { cookie: adminCookie } });
+    expect(res.statusCode).toBe(200);
+    const { markdown } = res.json<{ markdown: string }>();
+    expect(markdown).toContain("title: 分诊叫号屏启用多医生模式");
+    expect(markdown).toContain("## 操作步骤");
+    expect(markdown).toContain("## 图片说明");
+    expect(markdown).toContain("img/01-1.png");
+
+    // 未修改直接保存 → 字段不漂移
+    const saved = await instance.app.inject({ method: "PUT", url: `/api/admin/playbooks/${IMPORTED_ID}/source`, headers: { cookie: adminCookie }, payload: { markdown } });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toMatchObject({ id: IMPORTED_ID, title: "分诊叫号屏启用多医生模式（80090010）", type: "config" });
+  });
+
+  it("PUT 修改正文后检索索引同步更新，图片清单保留", async () => {
+    const res = await instance.app.inject({ method: "GET", url: `/api/admin/playbooks/${IMPORTED_ID}/source`, headers: { cookie: adminCookie } });
+    const markdown = res.json<{ markdown: string }>().markdown.replace("显示人数设得多字体小", "显示人数设得多字体小（新增校验说明）");
+    const saved = await instance.app.inject({ method: "PUT", url: `/api/admin/playbooks/${IMPORTED_ID}/source`, headers: { cookie: adminCookie }, payload: { markdown } });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json<PlaybookInfo>().images).toHaveLength(1);
+
+    const search = await instance.app.inject({ method: "GET", url: "/api/playbooks/search?q=" + encodeURIComponent("新增校验说明"), headers: { cookie: adminCookie } });
+    expect(search.json<KnowledgeSearchHit[]>().map((hit) => hit.id)).toContain(IMPORTED_ID);
+  });
+
+  it("引用未上传的图片会被拒绝且不落库", async () => {
+    const res = await instance.app.inject({ method: "GET", url: `/api/admin/playbooks/${IMPORTED_ID}/source`, headers: { cookie: adminCookie } });
+    const markdown = res.json<{ markdown: string }>().markdown.replace("img/01-1.png", "img/missing.png").replace("`img/01-1.png`", "`img/missing.png`");
+    const saved = await instance.app.inject({ method: "PUT", url: `/api/admin/playbooks/${IMPORTED_ID}/source`, headers: { cookie: adminCookie }, payload: { markdown } });
+    expect(saved.statusCode).toBe(400);
+    expect(saved.json<{ error: string }>().error).toContain("图片不存在");
+    const after = repo.getPlaybook("team", IMPORTED_ID);
+    expect(after?.bodyMd).toBe(BODY);
+  });
+
+  it("补图后可直接在正文与说明中引用", async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]).toString("base64");
+    const uploaded = await instance.app.inject({
+      method: "POST",
+      url: `/api/admin/playbooks/${IMPORTED_ID}/images`,
+      headers: { cookie: adminCookie },
+      payload: { fileName: "新截图.png", data: png },
+    });
+    expect(uploaded.statusCode).toBe(200);
+    const file = uploaded.json<{ file: string }>().file;
+    expect(existsSync(join(dir, "knowledge", IMPORTED_ID, file))).toBe(true);
+    expect(repo.getPlaybook("team", IMPORTED_ID)?.images.map((image) => image.file)).toContain(file);
+
+    const res = await instance.app.inject({ method: "GET", url: `/api/admin/playbooks/${IMPORTED_ID}/source`, headers: { cookie: adminCookie } });
+    const markdown = res
+      .json<{ markdown: string }>()
+      .markdown.replace("## 图片说明", `![新截图说明](img/${file})\n\n## 图片说明`)
+      .replace("`img/01-1.png`：屏上每列显示一个医生", `\`img/01-1.png\`：屏上每列显示一个医生\n- \`img/${file}\`：新截图说明`);
+    const saved = await instance.app.inject({ method: "PUT", url: `/api/admin/playbooks/${IMPORTED_ID}/source`, headers: { cookie: adminCookie }, payload: { markdown } });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json<PlaybookInfo>().images).toHaveLength(2);
+  });
+
+  it("会话沉淀条目不允许走整篇编辑", async () => {
+    const capabilityId = seedPublishedCapability(instance.database);
+    const session = await instance.app.inject({ method: "POST", url: "/api/workspaces/team/sessions", headers: { cookie: adminCookie }, payload: { capabilityId } });
+    const submitted = await instance.app.inject({ method: "POST", url: `/api/workspaces/team/sessions/${session.json().id}/playbooks`, headers: { cookie: adminCookie }, payload: DRAFT });
+    const id = submitted.json<PlaybookInfo>().id;
+    const res = await instance.app.inject({ method: "GET", url: `/api/admin/playbooks/${id}/source`, headers: { cookie: adminCookie } });
+    expect(res.statusCode).toBe(400);
+    expect(res.json<{ error: string }>().error).toContain("仅导入");
+  });
+});
