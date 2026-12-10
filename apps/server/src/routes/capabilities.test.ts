@@ -6,7 +6,7 @@ import { createApp } from "../app.ts";
 import { loadConfig } from "../config.ts";
 import { createDatabase } from "@workbench/database";
 import type { AgentRuntime } from "@workbench/agent-runtime";
-import type { CapabilityInfo, SessionMessage } from "@workbench/shared";
+import type { CapabilityInfo, DbConnectionInfo, SessionMessage } from "@workbench/shared";
 
 class StubRuntime implements AgentRuntime {
   private readonly live = new Map<string, unknown>();
@@ -113,9 +113,99 @@ describe("Capability cards (M2)", () => {
     expect(blocked.statusCode).toBe(400);
     expect(blocked.json().error).toContain("does-not-exist");
 
+    const toolWithoutConnection = await createCard({
+      name: "查库卡片",
+      profile: { skills: [], tools: ["db_query"] },
+    });
+    const blockedTools = await instance.app.inject({
+      method: "POST",
+      url: `/api/admin/capabilities/${toolWithoutConnection.id}/status`,
+      headers: admin(),
+      payload: { status: "published" },
+    });
+    expect(blockedTools.statusCode).toBe(400);
+    expect(blockedTools.json().error).toContain("未配置数据库连接");
+
     const published = await instance.app.inject({ method: "GET", url: "/api/capabilities", headers: member() });
     expect(published.json().map((c: CapabilityInfo) => c.id)).toEqual([card.id]);
     expect(published.json()[0].profile.systemPrompt).toBe("你是 HIS 查询助手。");
+  });
+
+  it("stores database allowlists, validates ids and clears links on delete", async () => {
+    const createdConnection = await instance.app.inject({
+      method: "POST",
+      url: "/api/admin/db-connections",
+      headers: admin(),
+      payload: {
+        name: "HIS 测试库",
+        kind: "sqlserver",
+        host: "127.0.0.1",
+        port: 1433,
+        databaseName: "HISDB",
+        username: "readonly",
+        password: "secret-pass",
+      },
+    });
+    expect(createdConnection.statusCode).toBe(201);
+    const connection = createdConnection.json() as DbConnectionInfo;
+
+    const card = await createCard({ dbConnectionIds: [connection.id] });
+    expect((card as unknown as { dbConnectionIds: string[] }).dbConnectionIds).toEqual([connection.id]);
+
+    const detail = await instance.app.inject({
+      method: "GET",
+      url: `/api/capabilities/${card.id}`,
+      headers: admin(),
+    });
+    expect(detail.json().dbConnectionIds).toEqual([connection.id]);
+
+    const invalid = await instance.app.inject({
+      method: "POST",
+      url: "/api/admin/capabilities",
+      headers: admin(),
+      payload: { name: "坏连接", dbConnectionIds: ["missing-id"] },
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json().error).toContain("missing-id");
+
+    const queryOnly = await createCard({
+      name: "只勾查询工具",
+      dbConnectionIds: [connection.id],
+      profile: { skills: [], tools: ["db_query"] },
+    });
+    const blockedCombo = await instance.app.inject({
+      method: "POST",
+      url: `/api/admin/capabilities/${queryOnly.id}/status`,
+      headers: admin(),
+      payload: { status: "published" },
+    });
+    expect(blockedCombo.statusCode).toBe(400);
+    expect(blockedCombo.json().error).toContain("db_list_connections");
+
+    const completeCombo = await createCard({
+      name: "完整数据库工具",
+      dbConnectionIds: [connection.id],
+      profile: { skills: [], tools: ["db_list_connections", "db_query"] },
+    });
+    const publishedCombo = await instance.app.inject({
+      method: "POST",
+      url: `/api/admin/capabilities/${completeCombo.id}/status`,
+      headers: admin(),
+      payload: { status: "published" },
+    });
+    expect(publishedCombo.statusCode).toBe(200);
+
+    await instance.app.inject({
+      method: "DELETE",
+      url: `/api/admin/db-connections/${connection.id}`,
+      headers: admin(),
+    });
+    const afterDelete = await instance.app.inject({
+      method: "GET",
+      url: `/api/capabilities/${card.id}`,
+      headers: admin(),
+    });
+    expect(afterDelete.json().dbConnectionIds).toEqual([]);
   });
 
   it("publish gate rejects tool names the runtime cannot register", async () => {

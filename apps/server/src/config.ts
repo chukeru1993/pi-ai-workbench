@@ -20,6 +20,8 @@ export interface ServerConfig {
   extensionsRoot: string;
   /** Absolute path to the server-side .env file (B3 credential refresh). */
   envFile: string;
+  /** Oracle Instant Client directory for thick mode (required by Oracle 11g). */
+  oracleClientLibDir: string | undefined;
   defaultWorkspaceId: string;
   defaultWorkspaceName: string;
   /** Single shared workspace in team mode; user isolation is by userId. */
@@ -55,6 +57,7 @@ export function loadConfig(): ServerConfig {
     skillsRoot: fromRoot("resources/skills"),
     extensionsRoot: fromRoot("resources/extensions"),
     envFile: fromRoot(".env"),
+    oracleClientLibDir: process.env.ORACLE_CLIENT_LIB_DIR,
     defaultWorkspaceId: process.env.WORKBENCH_DEFAULT_WORKSPACE ?? "default",
     defaultWorkspaceName: process.env.WORKBENCH_WORKSPACE_NAME ?? "Personal Workspace",
     teamWorkspaceId: process.env.WORKBENCH_TEAM_WORKSPACE ?? "team",

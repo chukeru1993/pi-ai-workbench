@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, like, lte, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, like, lt, lte, sql } from "drizzle-orm";
 import type { WorkbenchDatabase } from "./client.ts";
 import {
   agentProfiles,
@@ -6,6 +6,9 @@ import {
   auditLogs,
   authSessions,
   capabilities,
+  capabilityDbConnections,
+  dbConnections,
+  dbQueryAudits,
   extensionConfigs,
   knowledgeFeedback,
   knowledgeSearchEvents,
@@ -20,6 +23,7 @@ import {
   type AgentSessionRow,
   type AuthSessionRow,
   type CapabilityRow,
+  type DbConnectionRow,
   type KnowledgeTaxonomyRow,
   type PlaybookRow,
   type TaskRow,
@@ -29,6 +33,10 @@ import type {
   AgentProfileInfo,
   AuditLogInfo,
   CapabilityInfo,
+  DbConnectionInfo,
+  DbConnectionKind,
+  DbConnectionOptions,
+  DbQueryAuditInfo,
   KnowledgeEvidence,
   KnowledgeFeedbackResult,
   KnowledgeImage,
@@ -1273,6 +1281,233 @@ export class Repository {
       .all();
   }
 
+  createDbConnection(input: {
+    id: string;
+    workspaceId: string;
+    name: string;
+    kind: DbConnectionKind;
+    host: string;
+    port: number;
+    databaseName: string;
+    username: string;
+    passwordEnc: string;
+    options: DbConnectionOptions;
+    enabled?: boolean;
+    maxRows: number;
+    timeoutMs: number;
+    createdBy: string | null;
+  }): DbConnectionInfo {
+    const timestamp = now();
+    this.w.db
+      .insert(dbConnections)
+      .values({
+        id: input.id,
+        workspaceId: input.workspaceId,
+        name: input.name,
+        kind: input.kind,
+        host: input.host,
+        port: input.port,
+        databaseName: input.databaseName,
+        username: input.username,
+        passwordEnc: input.passwordEnc,
+        optionsJson: JSON.stringify(input.options),
+        environment: "test",
+        enabled: input.enabled === false ? 0 : 1,
+        maxRows: input.maxRows,
+        timeoutMs: input.timeoutMs,
+        createdBy: input.createdBy,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      })
+      .run();
+    return this.getDbConnection(input.id)!;
+  }
+
+  getDbConnection(id: string): DbConnectionInfo | null {
+    const row = this.w.db.select().from(dbConnections).where(eq(dbConnections.id, id)).get();
+    return row ? toDbConnectionInfo(row) : null;
+  }
+
+  /** Encrypted password for server-side test/query only; never expose in DTOs. */
+  getDbConnectionSecret(id: string): string | null {
+    const row = this.w.db
+      .select({ passwordEnc: dbConnections.passwordEnc })
+      .from(dbConnections)
+      .where(eq(dbConnections.id, id))
+      .get();
+    return row?.passwordEnc ?? null;
+  }
+
+  listDbConnections(workspaceId: string): DbConnectionInfo[] {
+    return this.w.db
+      .select()
+      .from(dbConnections)
+      .where(eq(dbConnections.workspaceId, workspaceId))
+      .orderBy(dbConnections.createdAt)
+      .all()
+      .map(toDbConnectionInfo);
+  }
+
+  updateDbConnection(
+    id: string,
+    patch: Partial<{
+      name: string;
+      kind: DbConnectionKind;
+      host: string;
+      port: number;
+      databaseName: string;
+      username: string;
+      passwordEnc: string;
+      options: DbConnectionOptions;
+      enabled: boolean;
+      maxRows: number;
+      timeoutMs: number;
+    }>,
+  ): DbConnectionInfo {
+    if (!this.getDbConnection(id)) throw new NotFoundError(`Database connection ${id} not found`);
+    const { options, enabled, ...rest } = patch;
+    this.w.db
+      .update(dbConnections)
+      .set({
+        ...rest,
+        ...(enabled === undefined ? {} : { enabled: enabled ? 1 : 0 }),
+        ...(options ? { optionsJson: JSON.stringify(options) } : {}),
+        updatedAt: now(),
+      })
+      .where(eq(dbConnections.id, id))
+      .run();
+    return this.getDbConnection(id)!;
+  }
+
+  updateDbConnectionTest(
+    id: string,
+    result: { ok: boolean; message: string | null },
+  ): DbConnectionInfo {
+    if (!this.getDbConnection(id)) throw new NotFoundError(`Database connection ${id} not found`);
+    this.w.db
+      .update(dbConnections)
+      .set({
+        lastTestedAt: now(),
+        lastTestOk: result.ok ? 1 : 0,
+        lastTestMessage: result.message,
+        updatedAt: now(),
+      })
+      .where(eq(dbConnections.id, id))
+      .run();
+    return this.getDbConnection(id)!;
+  }
+
+  deleteDbConnection(id: string): void {
+    if (!this.getDbConnection(id)) throw new NotFoundError(`Database connection ${id} not found`);
+    this.w.db.delete(dbConnections).where(eq(dbConnections.id, id)).run();
+  }
+
+  listCapabilityDbConnections(capabilityId: string): string[] {
+    return this.w.db
+      .select({ connectionId: capabilityDbConnections.connectionId })
+      .from(capabilityDbConnections)
+      .where(eq(capabilityDbConnections.capabilityId, capabilityId))
+      .all()
+      .map((row) => row.connectionId);
+  }
+
+  setCapabilityDbConnections(capabilityId: string, connectionIds: string[]): void {
+    this.w.db
+      .delete(capabilityDbConnections)
+      .where(eq(capabilityDbConnections.capabilityId, capabilityId))
+      .run();
+    const unique = [...new Set(connectionIds)];
+    if (!unique.length) return;
+    this.w.db
+      .insert(capabilityDbConnections)
+      .values(unique.map((connectionId) => ({ capabilityId, connectionId })))
+      .run();
+  }
+
+  recordDbQueryAudit(input: {
+    workspaceId: string;
+    sessionId: string | null;
+    userId: string | null;
+    connectionId: string;
+    sqlText: string;
+    status: "ok" | "rejected" | "timeout" | "db_error";
+    errorCode: string | null;
+    durationMs: number;
+    rowCount: number;
+    truncated: boolean;
+  }): void {
+    this.w.db
+      .insert(dbQueryAudits)
+      .values({
+        id: crypto.randomUUID(),
+        workspaceId: input.workspaceId,
+        sessionId: input.sessionId,
+        userId: input.userId,
+        connectionId: input.connectionId,
+        sqlText: input.sqlText.slice(0, 8000),
+        status: input.status,
+        errorCode: input.errorCode,
+        durationMs: input.durationMs,
+        rowCount: input.rowCount,
+        truncated: input.truncated ? 1 : 0,
+        createdAt: now(),
+      })
+      .run();
+  }
+
+  deleteDbQueryAuditsBefore(cutoff: string): number {
+    return this.w.db
+      .delete(dbQueryAudits)
+      .where(lt(dbQueryAudits.createdAt, cutoff))
+      .run().changes;
+  }
+
+  queryDbQueryAudits(
+    workspaceId: string,
+    filters: {
+      connectionId?: string | null;
+      userId?: string | null;
+      status?: string | null;
+      from?: string | null;
+      to?: string | null;
+      limit?: number;
+      offset?: number;
+    } = {},
+  ): { items: DbQueryAuditInfo[]; total: number } {    const conditions = [eq(dbQueryAudits.workspaceId, workspaceId)];
+    if (filters.connectionId) conditions.push(eq(dbQueryAudits.connectionId, filters.connectionId));
+    if (filters.userId) conditions.push(eq(dbQueryAudits.userId, filters.userId));
+    if (filters.status) conditions.push(eq(dbQueryAudits.status, filters.status));
+    if (filters.from) conditions.push(gte(sql`substr(${dbQueryAudits.createdAt}, 1, 10)`, filters.from));
+    if (filters.to) conditions.push(lte(sql`substr(${dbQueryAudits.createdAt}, 1, 10)`, filters.to));
+    const where = and(...conditions);
+    const limit = Math.min(Math.max(filters.limit ?? 30, 1), 200);
+    const offset = Math.max(filters.offset ?? 0, 0);
+    const items = this.w.db
+      .select()
+      .from(dbQueryAudits)
+      .where(where)
+      .orderBy(desc(dbQueryAudits.createdAt), desc(dbQueryAudits.id))
+      .limit(limit)
+      .offset(offset)
+      .all()
+      .map((row) => ({
+        id: row.id,
+        workspaceId: row.workspaceId,
+        sessionId: row.sessionId,
+        userId: row.userId,
+        connectionId: row.connectionId,
+        sqlText: row.sqlText,
+        status: row.status as DbQueryAuditInfo["status"],
+        errorCode: row.errorCode,
+        durationMs: row.durationMs,
+        rowCount: row.rowCount,
+        truncated: Boolean(row.truncated),
+        createdAt: row.createdAt,
+      }));
+    const total = this.w.db.select({ value: count() }).from(dbQueryAudits).where(where).all()[0]?.value ?? 0;
+    return { items, total: Number(total) };
+  }
+
   appendAudit(input: {
     workspaceId: string;
     userId?: string | null;
@@ -1398,6 +1633,43 @@ function toAgentProfileInfo(row: AgentProfileRow): AgentProfileInfo {
     skills: safeParseArray(row.skillsJson),
     systemPrompt: row.systemPrompt,
   };
+}
+
+function toDbConnectionInfo(row: DbConnectionRow): DbConnectionInfo {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    name: row.name,
+    kind: row.kind as DbConnectionInfo["kind"],
+    host: row.host,
+    port: row.port,
+    databaseName: row.databaseName,
+    username: row.username,
+    options: safeParseDbOptions(row.optionsJson),
+    environment: "test",
+    enabled: Boolean(row.enabled),
+    maxRows: row.maxRows,
+    timeoutMs: row.timeoutMs,
+    hasPassword: Boolean(row.passwordEnc),
+    lastTestedAt: row.lastTestedAt,
+    lastTestOk: row.lastTestOk === null ? null : Boolean(row.lastTestOk),
+    lastTestMessage: row.lastTestMessage,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function safeParseDbOptions(value: string): DbConnectionOptions {
+  try {
+    const parsed = JSON.parse(value) as Partial<DbConnectionOptions> | null;
+    return {
+      encrypt: parsed?.encrypt === true,
+      trustServerCertificate: parsed?.trustServerCertificate === true,
+    };
+  } catch {
+    return { encrypt: false, trustServerCertificate: false };
+  }
 }
 
 function toCapabilityInfo(row: CapabilityRow): CapabilityInfo {

@@ -3,8 +3,10 @@ import cors from "@fastify/cors";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createDatabase, Repository, type WorkbenchDatabase } from "@workbench/database";
+import { DbGateway, type DbGatewayApi } from "@workbench/db-gateway";
 import { EnvCredentialStore, PiAdapter, type AgentRuntime } from "@workbench/agent-runtime";
-import { stage1Tools, createPlaybookTools } from "@workbench/extensions";
+import { stage1Tools, createPlaybookTools, createDbTools } from "@workbench/extensions";
+import { createDbToolDeps, wantsDbTools } from "./db-agent.ts";
 import { loadConfig, type ServerConfig } from "./config.ts";
 import { EventBus } from "./event-bus.ts";
 import { ExtensionManager } from "./extension-manager.ts";
@@ -15,6 +17,7 @@ import { registerPlaybookRoutes } from "./routes/playbooks.ts";
 import { registerTaxonomyRoutes } from "./routes/taxonomy.ts";
 import { registerStatsRoutes } from "./routes/stats.ts";
 import { registerUploadRoutes } from "./routes/uploads.ts";
+import { registerDbConnectionRoutes } from "./routes/db-connections.ts";
 import { registerRoutes } from "./routes/index.ts";
 import { imageMimeType, readKnowledgeImage } from "./knowledge-images.ts";
 import { APP_VERSION } from "./version.ts";
@@ -28,6 +31,7 @@ export interface AppInstance {
   extensions: ExtensionManager;
   credentials: EnvCredentialStore;
   auth: AuthService;
+  dbGateway: DbGatewayApi;
   logFile: string;
   close: () => Promise<void>;
 }
@@ -37,6 +41,7 @@ export interface CreateAppOptions {
   runtime?: AgentRuntime;
   database?: WorkbenchDatabase;
   credentials?: EnvCredentialStore;
+  dbGateway?: DbGatewayApi;
 }
 
 export async function createApp(options: CreateAppOptions = {}): Promise<AppInstance> {
@@ -46,6 +51,25 @@ export async function createApp(options: CreateAppOptions = {}): Promise<AppInst
   const extensions = new ExtensionManager(config.extensionsRoot);
   const repo = new Repository(database);
   const credentials = options.credentials ?? new EnvCredentialStore();
+  const dbGateway =
+    options.dbGateway ??
+    new DbGateway({
+      keyFile: join(config.dataRoot, ".db-connection-key"),
+      oracleLibDir: config.oracleClientLibDir,
+    });
+  /** Per-session query throttle; deliberate in-memory state (single-instance app). */
+  const dbQueryWindows = new Map<string, number[]>();
+  const allowDbQuery = (sessionId: string): boolean => {
+    const now = Date.now();
+    const hits = (dbQueryWindows.get(sessionId) ?? []).filter((time) => now - time < 60_000);
+    if (hits.length >= 30) {
+      dbQueryWindows.set(sessionId, hits);
+      return false;
+    }
+    hits.push(now);
+    dbQueryWindows.set(sessionId, hits);
+    return true;
+  };
   const runtime =
     options.runtime ??
     new PiAdapter({
@@ -61,39 +85,53 @@ export async function createApp(options: CreateAppOptions = {}): Promise<AppInst
       tools: ["read", "grep", "find", "ls"],
       // M4/Phase 0: knowledge base search tools, DB access injected via
       // callbacks so the extensions package stays free of database imports.
-      // Tools are rebuilt per workspace so every query is workspace-scoped.
-      customToolsForWorkspace: (workspaceId) => [
-        ...stage1Tools,
-        ...createPlaybookTools({
-          search: (query, limit) => {
-            const hits = repo.searchKnowledge(workspaceId, query, { limit });
-            try {
-              repo.recordKnowledgeSearch({
-                workspaceId,
-                query,
-                hitCount: hits.length,
-                topPlaybookId: hits[0]?.id ?? null,
-              });
-            } catch {
-              // Telemetry must never break the agent tool.
-            }
-            return hits;
-          },
-          get: (id) => repo.getPlaybook(workspaceId, id),
-          loadImage: (playbookId, file) => {
-            const playbook = repo.getPlaybook(workspaceId, playbookId);
-            if (!playbook || playbook.status !== "published") return null;
-            const bytes = readKnowledgeImage(config.knowledgeRoot, playbookId, file, playbook.images);
-            if (!bytes) return null;
-            const recorded = playbook.images.find((image) => image.file === file);
-            return {
-              data: bytes.toString("base64"),
-              mimeType: imageMimeType(file),
-              caption: recorded?.caption ?? null,
-            };
-          },
-        }),
-      ],
+      // Tools are rebuilt per session so every query is workspace/capability scoped.
+      customToolsForWorkspace: ({ workspaceId, sessionId, profile }) => {
+        const dbDeps = createDbToolDeps({
+          repo,
+          gateway: dbGateway,
+          workspaceId,
+          sessionId,
+          capabilityId: profile?.capabilityId ?? null,
+          allowQuery: allowDbQuery,
+        });
+
+        return [
+          ...stage1Tools,
+          ...createPlaybookTools({
+            search: (query, limit) => {
+              const hits = repo.searchKnowledge(workspaceId, query, { limit });
+              try {
+                repo.recordKnowledgeSearch({
+                  workspaceId,
+                  query,
+                  hitCount: hits.length,
+                  topPlaybookId: hits[0]?.id ?? null,
+                });
+              } catch {
+                // Telemetry must never break the agent tool.
+              }
+              return hits;
+            },
+            get: (id) => repo.getPlaybook(workspaceId, id),
+            loadImage: (playbookId, file) => {
+              const playbook = repo.getPlaybook(workspaceId, playbookId);
+              if (!playbook || playbook.status !== "published") return null;
+              const bytes = readKnowledgeImage(config.knowledgeRoot, playbookId, file, playbook.images);
+              if (!bytes) return null;
+              const recorded = playbook.images.find((image) => image.file === file);
+              return {
+                data: bytes.toString("base64"),
+                mimeType: imageMimeType(file),
+                caption: recorded?.caption ?? null,
+              };
+            },
+          }),
+          ...(wantsDbTools(profile?.tools) && dbDeps.listConnections().length
+            ? createDbTools(dbDeps)
+            : []),
+        ];
+      },
     });
   const logDir = join(config.dataRoot, "logs");
   mkdirSync(logDir, { recursive: true });
@@ -201,6 +239,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<AppInst
   registerTaxonomyRoutes({ server: app, config, database });
   registerStatsRoutes({ server: app, config, database });
   registerUploadRoutes({ server: app, config, database });
+  registerDbConnectionRoutes({ server: app, config, database, gateway: dbGateway });
   registerRoutes({ server: app, config, database, runtime, eventBus, extensions, credentials });
   return {
     app,
@@ -211,9 +250,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<AppInst
     extensions,
     credentials,
     auth,
+    dbGateway,
     logFile,
     close: async () => {
       await app.close();
+      await dbGateway.close?.();
       database.close();
     },
   };

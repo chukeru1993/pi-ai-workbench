@@ -504,6 +504,43 @@ describe("Playbooks (M4)", () => {
     expect((memberSearch.json() as { hits: KnowledgeSearchHit[] }).hits.map((hit) => hit.id)).not.toContain(pending.id);
   });
 
+  it("returns keyword-related published entries and excludes the current entry", async () => {
+    const repo = new Repository(instance.database);
+    const target = repo.createPlaybook({
+      id: "related-target",
+      workspaceId: "team",
+      title: "住院登记 对象名无效 208",
+      symptom: "错误码 208",
+      type: "troubleshooting",
+      status: "published",
+    });
+    const shared = repo.createPlaybook({
+      id: "related-shared",
+      workspaceId: "team",
+      title: "门诊处方 对象名无效 208",
+      symptom: "错误码 208",
+      type: "troubleshooting",
+      status: "published",
+    });
+    repo.createPlaybook({
+      id: "related-unrelated",
+      workspaceId: "team",
+      title: "卡管理 静态二维码配置",
+      type: "config",
+      status: "published",
+    });
+
+    const res = await instance.app.inject({
+      method: "GET",
+      url: `/api/playbooks/${target.id}/related`,
+      headers: { cookie: aliceCookie },
+    });
+    expect(res.statusCode).toBe(200);
+    const ids = (res.json() as KnowledgeSearchHit[]).map((hit) => hit.id);
+    expect(ids).toContain(shared.id);
+    expect(ids).not.toContain(target.id);
+  });
+
   it("lets an admin correct metadata on a published entry, members cannot", async () => {
     const submitted = await submitDraft();
     const playbookId = submitted.json<PlaybookInfo>().id;

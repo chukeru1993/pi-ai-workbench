@@ -98,6 +98,38 @@ export function bootstrapSchema(sqlite: Database.Database): void {
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS uploads_user_idx ON uploads(user_id);
+    CREATE TABLE IF NOT EXISTS db_connections (
+      id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+      name TEXT NOT NULL, kind TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL,
+      database_name TEXT NOT NULL, username TEXT NOT NULL, password_enc TEXT NOT NULL,
+      options_json TEXT NOT NULL DEFAULT '{}', environment TEXT NOT NULL DEFAULT 'test',
+      enabled INTEGER NOT NULL DEFAULT 1, max_rows INTEGER NOT NULL DEFAULT 100,
+      timeout_ms INTEGER NOT NULL DEFAULT 15000, last_tested_at TEXT,
+      last_test_ok INTEGER, last_test_message TEXT, created_by TEXT,
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS db_connections_workspace_idx ON db_connections(workspace_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS db_connections_workspace_name_idx
+      ON db_connections(workspace_id, name);
+    CREATE TABLE IF NOT EXISTS capability_db_connections (
+      capability_id TEXT NOT NULL REFERENCES capabilities(id) ON DELETE CASCADE,
+      connection_id TEXT NOT NULL REFERENCES db_connections(id) ON DELETE CASCADE
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS capability_db_connections_unique
+      ON capability_db_connections(capability_id, connection_id);
+    CREATE TABLE IF NOT EXISTS db_query_audits (
+      id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, session_id TEXT, user_id TEXT,
+      connection_id TEXT NOT NULL, sql_text TEXT NOT NULL, status TEXT NOT NULL,
+      error_code TEXT, duration_ms INTEGER NOT NULL DEFAULT 0,
+      row_count INTEGER NOT NULL DEFAULT 0, truncated INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS db_query_audits_workspace_idx
+      ON db_query_audits(workspace_id, created_at);
+    CREATE INDEX IF NOT EXISTS db_query_audits_connection_idx
+      ON db_query_audits(connection_id);
+    CREATE INDEX IF NOT EXISTS db_query_audits_created_idx
+      ON db_query_audits(created_at);
     -- Unique index created independently so it applies to databases that were
     -- bootstrapped before the UNIQUE clause was added to the CREATE TABLE.
     CREATE UNIQUE INDEX IF NOT EXISTS extension_configs_workspace_name_idx

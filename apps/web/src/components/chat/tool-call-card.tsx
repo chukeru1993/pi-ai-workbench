@@ -1,9 +1,10 @@
 "use client";
 
-import { CheckCircle2, ChevronRight, CircleSlash, Loader2, Wrench, XCircle } from "lucide-react";
+import { CheckCircle2, ChevronRight, CircleSlash, Database, Loader2, Wrench, XCircle } from "lucide-react";
 import { Badge } from "../ui/badge.tsx";
 import { cn } from "../../lib/utils.ts";
 import { toolLabel, type ToolCallView } from "../../lib/tool-calls.ts";
+import { DbToolDetail } from "./db-tool-detail.tsx";
 
 const STATUS = {
   running: { label: "执行中", variant: "info" as const, icon: Loader2, spin: true },
@@ -27,13 +28,15 @@ export function ToolCallCard({ call }: { call: ToolCallView }) {
   const Icon = meta.icon;
   const args = pretty(call.args);
   const result = pretty(call.result ?? call.error);
-  const hasDetail = Boolean(args.trim() || result.trim());
+  const isDbTool = call.name.startsWith("db_");
+  const hasDetail = isDbTool || Boolean(args.trim() || result.trim());
+  const ToolIcon = isDbTool ? Database : Wrench;
 
   return (
     <details className="group min-w-0 rounded-md border border-border bg-card text-xs">
       <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 [&::-webkit-details-marker]:hidden">
         <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
-        <Wrench className="size-3.5 shrink-0 text-muted-foreground" />
+        <ToolIcon className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="font-medium">{toolLabel(call.name)}</span>
         <span className="hidden font-mono text-[11px] text-muted-foreground sm:inline">{call.name}</span>
         <Badge variant={meta.variant} className="ml-auto">
@@ -46,28 +49,34 @@ export function ToolCallCard({ call }: { call: ToolCallView }) {
       </summary>
       {hasDetail && (
         <div className="grid gap-2 border-t border-border px-3 py-2">
-          {args && (
-            <div>
-              <div className="mb-1 text-[11px] font-medium text-muted-foreground">参数</div>
-              <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 font-mono text-[11px]">
-                {args}
-              </pre>
-            </div>
-          )}
-          {result && (
-            <div>
-              <div className="mb-1 text-[11px] font-medium text-muted-foreground">
-                {call.status === "failed" ? "错误" : "结果"}
-              </div>
-              <pre
-                className={cn(
-                  "max-h-64 overflow-auto whitespace-pre-wrap break-all rounded p-2 font-mono text-[11px]",
-                  call.status === "failed" ? "bg-destructive/5 text-destructive" : "bg-muted",
-                )}
-              >
-                {result}
-              </pre>
-            </div>
+          {isDbTool ? (
+            <DbToolDetail call={call} />
+          ) : (
+            <>
+              {args && (
+                <div>
+                  <div className="mb-1 text-[11px] font-medium text-muted-foreground">参数</div>
+                  <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 font-mono text-[11px]">
+                    {args}
+                  </pre>
+                </div>
+              )}
+              {result && (
+                <div>
+                  <div className="mb-1 text-[11px] font-medium text-muted-foreground">
+                    {call.status === "failed" ? "错误" : "结果"}
+                  </div>
+                  <pre
+                    className={cn(
+                      "max-h-64 overflow-auto whitespace-pre-wrap break-all rounded p-2 font-mono text-[11px]",
+                      call.status === "failed" ? "bg-destructive/5 text-destructive" : "bg-muted",
+                    )}
+                  >
+                    {result}
+                  </pre>
+                </div>
+              )}
+            </>
           )}
         </div>
       )}

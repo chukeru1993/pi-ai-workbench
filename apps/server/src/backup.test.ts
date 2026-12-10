@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createDatabase, type WorkbenchDatabase } from "@workbench/database";
@@ -40,6 +40,7 @@ describe("backup (数据维护页)", () => {
   });
 
   it("creates a self-contained backup folder with db, parts and manifest", async () => {
+    write(".db-connection-key", "secret-key");
     const entry = await createBackup(db, dir);
 
     expect(entry.name).toMatch(/^backup-\d{8}-\d{6}$/);
@@ -48,6 +49,9 @@ describe("backup (数据维护页)", () => {
     expect(existsSync(join(folder, "sessions/team", `2026-12-08T09-19-15-908Z_${PI_SESSION_ID}.jsonl`))).toBe(true);
     expect(existsSync(join(folder, "knowledge/kb-x/01-1.png"))).toBe(true);
     expect(existsSync(join(folder, "manifest.json"))).toBe(true);
+    const backupKey = join(folder, ".db-connection-key");
+    expect(existsSync(backupKey)).toBe(true);
+    expect(statSync(backupKey).mode & 0o777).toBe(0o600);
 
     // The copied database is a real, queryable snapshot (consistent-copy, not a file clone).
     const { createDatabase: reopen } = await import("@workbench/database");

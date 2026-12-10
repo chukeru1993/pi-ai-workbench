@@ -15,6 +15,9 @@ export const queryKeys = {
   admin: {
     users: ["admin", "users"] as const,
     capabilities: ["admin", "capabilities"] as const,
+    dbConnections: ["admin", "db-connections"] as const,
+    dbQueryAudits: (filters: Record<string, string>, page: number) =>
+      ["admin", "db-query-audits", filters, page] as const,
     skills: ["admin", "skills"] as const,
     playbooks: ["admin", "playbooks"] as const,
     stalePlaybooks: ["admin", "playbooks", "stale"] as const,

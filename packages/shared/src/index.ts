@@ -56,6 +56,8 @@ export interface CapabilityInfo {
 /** Capability card with its bound profile resolved (API shape). */
 export interface CapabilityDetail extends CapabilityInfo {
   profile: AgentProfileInfo | null;
+  /** Test database connections this card may query through Agent tools. */
+  dbConnectionIds: string[];
 }
 
 /** Skill inventory entry (server-maintained files). */
@@ -401,6 +403,68 @@ export interface ToolCatalogEntry {
   name: string;
   group: ToolGroup;
   description: string;
+}
+
+export type DbConnectionKind = "sqlserver" | "oracle";
+
+/** SQL Server TLS switches. Oracle rows keep both false. */
+export interface DbConnectionOptions {
+  encrypt: boolean;
+  trustServerCertificate: boolean;
+}
+
+/** Admin-facing connection view. Password material never leaves the server. */
+export interface DbConnectionInfo {
+  id: string;
+  workspaceId: string;
+  name: string;
+  kind: DbConnectionKind;
+  host: string;
+  port: number;
+  databaseName: string;
+  username: string;
+  options: DbConnectionOptions;
+  environment: "test";
+  enabled: boolean;
+  maxRows: number;
+  timeoutMs: number;
+  hasPassword: boolean;
+  lastTestedAt: string | null;
+  lastTestOk: boolean | null;
+  lastTestMessage: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DbConnectionTestResult {
+  ok: boolean;
+  durationMs: number;
+  version: string | null;
+  database: string | null;
+  message: string | null;
+}
+
+export type DbQueryAuditStatus = "ok" | "rejected" | "timeout" | "db_error";
+
+/** One read-only query audit row. Never contains result data. */
+export interface DbQueryAuditInfo {
+  id: string;
+  workspaceId: string;
+  sessionId: string | null;
+  userId: string | null;
+  connectionId: string;
+  sqlText: string;
+  status: DbQueryAuditStatus;
+  errorCode: string | null;
+  durationMs: number;
+  rowCount: number;
+  truncated: boolean;
+  createdAt: string;
+  /** Filled by the admin API for display; null when the connection was deleted. */
+  connectionName?: string | null;
+  /** Filled by the admin API for display. */
+  userDisplayName?: string | null;
 }
 
 export interface AuditLogInfo {

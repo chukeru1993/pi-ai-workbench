@@ -21,6 +21,7 @@ const ACTION_GROUPS: Array<{ value: string; label: string }> = [
   { value: "capability", label: "能力" },
   { value: "extension", label: "Extension" },
   { value: "skill", label: "Skill" },
+  { value: "db_connection", label: "数据库连接" },
   { value: "maintenance", label: "数据维护" },
 ];
 
@@ -33,6 +34,7 @@ const RESOURCE_LABEL: Record<string, string> = {
   user: "用户",
   upload: "附件",
   extension: "Extension",
+  db_connection: "数据库连接",
   backup: "备份",
   maintenance: "维护",
 };
@@ -62,6 +64,10 @@ function localizeAction(action: string): string {
     "extension.disable": "停用 Extension",
     "skill.create": "新建 Skill",
     "skill.update": "编辑 Skill",
+    "db_connection.create": "新建数据库连接",
+    "db_connection.update": "更新数据库连接",
+    "db_connection.delete": "删除数据库连接",
+    "db_connection.test": "测试数据库连接",
     "maintenance.cleanup": "清理孤儿文件",
     "maintenance.backup": "数据备份",
     "upload.create": "上传附件",

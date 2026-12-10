@@ -199,9 +199,9 @@ export default function MaintenancePage() {
             </Badge>
           </div>
           <p className="mt-1 text-[11px] text-muted-foreground">
-            打包 workbench.db（一致性快照）+ sessions + knowledge + uploads + workspaces 到{" "}
+            打包 workbench.db（一致性快照）+ sessions + knowledge + uploads + workspaces + .db-connection-key（如使用文件密钥）到{" "}
             <code className="font-mono">data/backups/&lt;时间戳&gt;/</code>，含 manifest.json。恢复：停服后用备份
-            目录内容覆盖 data/（保留 .env）再重启。
+            目录内容（含 .db-connection-key）覆盖 data/（保留 .env）再重启。
           </p>
 
           <div className="mt-3 flex flex-wrap items-center gap-2">

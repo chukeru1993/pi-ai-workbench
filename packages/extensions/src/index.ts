@@ -1,6 +1,8 @@
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
+export * from "./db-tools.ts";
+
 /**
  * Stage 1 verification tool: echoes a short note.
  * Demonstrates customTools registration, tool_call events, and result display.

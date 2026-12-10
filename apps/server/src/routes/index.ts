@@ -85,7 +85,7 @@ function fail(reply: FastifyReply, status: number, message: string) {
 }
 
 /** Resolve a stored Agent Profile into runtime config. Empty JSON arrays fall back to defaults. */
-function profileConfig(profile: AgentProfileInfo | null): ProfileRuntimeConfig {
+function profileConfig(profile: AgentProfileInfo | null, capabilityId?: string | null): ProfileRuntimeConfig {
   if (!profile) return {};
   return {
     ...(profile.modelProvider && profile.modelId
@@ -94,6 +94,7 @@ function profileConfig(profile: AgentProfileInfo | null): ProfileRuntimeConfig {
     ...(profile.tools.length ? { tools: profile.tools } : {}),
     ...(profile.skills.length ? { skills: profile.skills } : {}),
     ...(profile.systemPrompt ? { systemPrompt: profile.systemPrompt } : {}),
+    ...(capabilityId ? { capabilityId } : {}),
   };
 }
 
@@ -243,7 +244,7 @@ export function registerRoutes({ server, config, database, runtime, eventBus, ex
     const id = randomUUID();
     const cwd = sessionCwd(config, wid, id);
     const profile = repo.getAgentProfile(wid, profileId);
-    const created = await runtime.createSession({ workspaceId: wid, cwd, id, profile: profileConfig(profile) });
+    const created = await runtime.createSession({ workspaceId: wid, cwd, id, profile: profileConfig(profile, capabilityId) });
     const info = repo.createSession({
       id,
       workspaceId: wid,
@@ -656,7 +657,7 @@ async function ensureLive(
   const storedCwd = resolveStoredPath(config.dataRoot, row.cwd);
   const cwd = !storedCwd || storedCwd === legacyRoot ? sessionCwd(config, wid, sid) : storedCwd;
   if (cwd !== storedCwd) repo.updateSession(wid, sid, { cwd: toStoredPath(config.dataRoot, cwd) });
-  await runtime.resumeSession(sid, sessionFile, cwd, wid, profileConfig(profile));
+  await runtime.resumeSession(sid, sessionFile, cwd, wid, profileConfig(profile, row.capabilityId));
   runtime.subscribe(sid, (event) => {
     // Rebind after restart; bus subscriptions from dead SSE clients are gone.
     handleAppEvent(event, { wid, id: sid, repo, eventBus });

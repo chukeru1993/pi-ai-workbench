@@ -1,6 +1,6 @@
 {
   "name": "pi-ai-workbench",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@9.2.0",
@@ -8,7 +8,7 @@
     "node": ">=22.19.0"
   },
   "scripts": {
-    "build": "pnpm --filter @workbench/shared build && pnpm --filter @workbench/database build && pnpm --filter @workbench/extensions build && pnpm --filter @workbench/agent-runtime build && pnpm --filter @workbench/server build && pnpm --filter @workbench/web build",
+    "build": "pnpm --filter @workbench/shared build && pnpm --filter @workbench/database build && pnpm --filter @workbench/extensions build && pnpm --filter @workbench/agent-runtime build && pnpm --filter @workbench/db-gateway build && pnpm --filter @workbench/server build && pnpm --filter @workbench/web build",
     "build:web": "pnpm --filter @workbench/web build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",

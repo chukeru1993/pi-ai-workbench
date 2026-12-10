@@ -5,6 +5,7 @@ import type {
   SkillDescriptor, TaskInfo, UploadInfo, UserInfo, WorkspaceInfo, SessionMessage, PlaybookInfo,
   KnowledgeEvidence, KnowledgeFeedbackResult, KnowledgeSearchHit, KnowledgeSimilarMatch,
   KnowledgeStats, TaxonomyInfo, SynonymGroupInfo, ToolCatalogEntry, MemberStats, AuditLogInfo,
+  DbConnectionInfo, DbConnectionTestResult, DbQueryAuditInfo,
 } from "@workbench/shared";
 
 export interface OrphanItemView {
@@ -70,6 +71,7 @@ export interface CapabilityInput {
   intro?: string | null;
   examples?: string[];
   sortOrder?: number;
+  dbConnectionIds?: string[];
   profile?: {
     modelProvider?: string | null;
     modelId?: string | null;
@@ -77,6 +79,21 @@ export interface CapabilityInput {
     skills?: string[];
     systemPrompt?: string | null;
   };
+}
+
+export interface DbConnectionInput {
+  name: string;
+  kind: "sqlserver" | "oracle";
+  host: string;
+  port?: number;
+  databaseName: string;
+  username: string;
+  /** Create requires it; update treats empty as "keep current". */
+  password?: string;
+  options?: { encrypt: boolean; trustServerCertificate: boolean };
+  enabled?: boolean;
+  maxRows?: number;
+  timeoutMs?: number;
 }
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -150,6 +167,32 @@ export const apiClient = {
       api<CapabilityDetail>(`/admin/capabilities/${id}/status`, { method: "POST", body: JSON.stringify({ status }) }),
     deleteCapability: (id: string) =>
       api<{ deleted: boolean }>(`/admin/capabilities/${id}`, { method: "DELETE" }),
+    dbConnections: () => api<DbConnectionInfo[]>("/admin/db-connections"),
+    createDbConnection: (input: DbConnectionInput) =>
+      api<DbConnectionInfo>("/admin/db-connections", { method: "POST", body: JSON.stringify(input) }),
+    updateDbConnection: (id: string, input: Partial<DbConnectionInput>) =>
+      api<DbConnectionInfo>(`/admin/db-connections/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
+    deleteDbConnection: (id: string) =>
+      api<{ deleted: boolean }>(`/admin/db-connections/${id}`, { method: "DELETE" }),
+    testDbConnection: (id: string) =>
+      api<DbConnectionTestResult>(`/admin/db-connections/${id}/test`, { method: "POST" }),
+    dbQueryAudits: (filters: {
+      connectionId?: string;
+      userId?: string;
+      status?: string;
+      from?: string;
+      to?: string;
+      limit?: number;
+      offset?: number;
+    }) => {
+      const params = new URLSearchParams();
+      for (const [key, value] of Object.entries(filters)) {
+        if (value !== undefined && value !== "") params.set(key, String(value));
+      }
+      return api<{ items: DbQueryAuditInfo[]; total: number }>(
+        `/admin/db-query-audits?${params.toString()}`,
+      );
+    },
     skills: () => api<SkillDescriptor[]>("/admin/skills"),
     skillFile: (folder: string) =>
       api<{ folder: string; name: string; content: string }>(`/admin/skills/${encodeURIComponent(folder)}/file`),
@@ -256,6 +299,7 @@ export const apiClient = {
       return api<{ hits: KnowledgeSearchHit[]; total: number }>(`/playbooks/search-page?${params.toString()}`);
     },
     get: (id: string) => api<PlaybookInfo>(`/playbooks/${id}`),
+    related: (id: string) => api<KnowledgeSearchHit[]>(`/playbooks/${id}/related`),
     update: (id: string, input: PlaybookInput) =>
       api<PlaybookInfo>(`/playbooks/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
     feedback: (id: string, helpful: boolean, query?: string) =>

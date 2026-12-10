@@ -330,21 +330,17 @@ function RelatedKnowledge({
   onSelect: (id: string) => void;
 }) {
   const relatedQuery = useQuery({
-    queryKey: ["playbookRelated", current.id, current.product, current.category],
-    queryFn: () =>
-      apiClient.playbooks.searchPage({
-        product: current.product ?? undefined,
-        category: current.category ?? undefined,
-        limit: 8,
-      }),
+    queryKey: ["playbookRelated", current.id],
+    queryFn: () => apiClient.playbooks.related(current.id),
     enabled: current.status === "published",
   });
-  const related = (relatedQuery.data?.hits ?? []).filter((hit) => hit.id !== current.id).slice(0, 4);
+  const related = relatedQuery.data ?? [];
   if (related.length === 0) return null;
 
   return (
     <section className="mt-5 border-t border-border pt-4">
       <h3 className="mb-2 text-xs font-medium text-muted-foreground">相关知识</h3>
+      <p className="mb-2 text-[11px] text-muted-foreground">按标题、错误码与标签相似度推荐。</p>
       <div className="grid gap-1.5 sm:grid-cols-2">
         {related.map((hit) => (
           <button

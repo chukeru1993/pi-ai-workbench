@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.7.0] - 2026-12-10
+
+### Added
+
+- **数据库连接管理（P1）**：新增 `db_connections` 表/迁移 0008 与 `packages/db-gateway`；管理后台 `/admin/databases` 支持新增、编辑、启停、删除和测试连接。连接密码使用 AES-256-GCM 加密存储、不回显；SQL Server 走 `mssql`，Oracle 走 `oracledb` thick mode（11g 需 Instant Client，按 SID 连接）；连接操作写入 `db_connection.*` 审计。
+- **Agent 只读查询（P2）**：新增 `db_list_connections`、`db_describe`、`db_query` 三个 Agent 工具；能力可按连接白名单授权，且必须显式勾选 `db_*` 工具。执行层只允许单条 SELECT/WITH，限制行数、超时、单元格长度和 64KB 总输出，每会话 30 次/分钟限流；SQL Server/Oracle 连接池每连接最多 10 个连接、空闲 60s 回收；每次查询写入 `db_query_audits`。
+- **工具卡片与查询审计（P3）**：聊天页新增数据库工具专用卡片，展示连接、SQL、结果表格（最多 50 行）、耗时、行数和截断标记；管理后台新增 `/admin/db-audits`，支持按连接、用户、状态、日期筛选，分页展示并弹窗查看完整 SQL。审计默认保留 90 天，服务启动及每日清理，并新增 `created_at` 索引。
+- **db-verification Skill**：新增 `resources/skills/db-verification/SKILL.md`，规范连接发现、表结构确认、只读查询、失败处理和 Oracle 11g 方言。
+- **备份增强**：内置数据备份纳入 `.db-connection-key`（0600），manifest 记录密钥是否包含及大小，恢复说明同步更新。
+
+### Changed
+
+- **Agent 自定义工具上下文**：会话创建/恢复时把能力 ID 带入运行时，数据库工具按能力连接白名单注入；能力编辑页新增数据库连接多选。
+- **Oracle 11g 方言提示**：工具描述与文档统一改为 11g 使用 `ROWNUM`，`FETCH FIRST` 仅 12c+。
+
+### Fixed
+
+- **相关知识推荐**：改为按当前条目标题、产品、分类、标签和错误码走统一检索，排除自身并只对已发布条目开放，不再退化为最近更新列表。
+- **数据库工具安全与展示**：修正空工具白名单绕过 `db_*` 勾选、仅勾 `db_query` 却缺少 `db_list_connections` 仍可发布、SQL Server 空结果集丢失列名等问题。
+
+### Docs
+
+- 新增 `docs/database-agent-design.md`，记录连接管理、Agent 工具、只读安全、审计与分期落地情况。
+
 ## [0.6.0] - 2026-12-09
 
 ### Added

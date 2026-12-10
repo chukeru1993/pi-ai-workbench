@@ -316,6 +316,77 @@ export const uploads = sqliteTable(
   (table) => [index("uploads_user_idx").on(table.userId)],
 );
 
+/** External business test databases the Agent may query read-only. */
+export const dbConnections = sqliteTable(
+  "db_connections",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id),
+    name: text("name").notNull(),
+    kind: text("kind").notNull(),
+    host: text("host").notNull(),
+    port: integer("port").notNull(),
+    databaseName: text("database_name").notNull(),
+    username: text("username").notNull(),
+    passwordEnc: text("password_enc").notNull(),
+    optionsJson: text("options_json").notNull().default("{}"),
+    environment: text("environment").notNull().default("test"),
+    enabled: integer("enabled").notNull().default(1),
+    maxRows: integer("max_rows").notNull().default(100),
+    timeoutMs: integer("timeout_ms").notNull().default(15000),
+    lastTestedAt: text("last_tested_at"),
+    lastTestOk: integer("last_test_ok"),
+    lastTestMessage: text("last_test_message"),
+    createdBy: text("created_by"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [
+    index("db_connections_workspace_idx").on(table.workspaceId),
+    uniqueIndex("db_connections_workspace_name_idx").on(table.workspaceId, table.name),
+  ],
+);
+
+/** Capability-level allowlist: which test databases a card may query. */
+export const capabilityDbConnections = sqliteTable(
+  "capability_db_connections",
+  {
+    capabilityId: text("capability_id")
+      .notNull()
+      .references(() => capabilities.id, { onDelete: "cascade" }),
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => dbConnections.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    uniqueIndex("capability_db_connections_unique").on(table.capabilityId, table.connectionId),
+  ],
+);
+
+/** Read-only query audit. Stores SQL and metrics, never result rows. */
+export const dbQueryAudits = sqliteTable(
+  "db_query_audits",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull(),
+    sessionId: text("session_id"),
+    userId: text("user_id"),
+    connectionId: text("connection_id").notNull(),
+    sqlText: text("sql_text").notNull(),
+    status: text("status").notNull(),
+    errorCode: text("error_code"),
+    durationMs: integer("duration_ms").notNull().default(0),
+    rowCount: integer("row_count").notNull().default(0),
+    truncated: integer("truncated").notNull().default(0),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => [
+    index("db_query_audits_workspace_idx").on(table.workspaceId, table.createdAt),
+    index("db_query_audits_connection_idx").on(table.connectionId),
+    index("db_query_audits_created_idx").on(table.createdAt),
+  ],
+);
+
 export type WorkspaceRow = typeof workspaces.$inferSelect;
 export type UserRow = typeof users.$inferSelect;
 export type AuthSessionRow = typeof authSessions.$inferSelect;
@@ -326,3 +397,6 @@ export type CapabilityRow = typeof capabilities.$inferSelect;
 export type PlaybookRow = typeof playbooks.$inferSelect;
 export type KnowledgeTaxonomyRow = typeof knowledgeTaxonomy.$inferSelect;
 export type UploadRow = typeof uploads.$inferSelect;
+export type DbConnectionRow = typeof dbConnections.$inferSelect;
+export type CapabilityDbConnectionRow = typeof capabilityDbConnections.$inferSelect;
+export type DbQueryAuditRow = typeof dbQueryAudits.$inferSelect;

@@ -1,7 +1,25 @@
 import { createApp } from "./app.ts";
+import { cleanupOldDbQueryAudits } from "./db-audit-cleanup.ts";
 import { migrateStoredPaths, rewriteSessionPathReferences } from "./storage-paths.ts";
 
 const instance = await createApp();
+try {
+  const removedAudits = cleanupOldDbQueryAudits(instance.database);
+  if (removedAudits > 0) {
+    console.log(`[server] removed ${removedAudits} expired database query audit row(s)`);
+  }
+} catch (error) {
+  console.warn("[server] database query audit cleanup failed", error);
+}
+const auditCleanupTimer = setInterval(() => {
+  try {
+    const removed = cleanupOldDbQueryAudits(instance.database);
+    if (removed > 0) console.log(`[server] removed ${removed} expired database query audit row(s)`);
+  } catch (error) {
+    console.warn("[server] database query audit cleanup failed", error);
+  }
+}, 24 * 60 * 60 * 1000);
+auditCleanupTimer.unref();
 // Keep stored paths portable: legacy absolute paths -> paths relative to data root.
 const migratedPaths = migrateStoredPaths(instance.database, instance.config.dataRoot);
 if (migratedPaths.sessions || migratedPaths.uploads) {

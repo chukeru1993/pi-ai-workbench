@@ -9,6 +9,8 @@ export interface ProfileRuntimeConfig {
   skills?: string[];
   /** Appended to Pi's base system prompt (keeps built-in tool guidance). */
   systemPrompt?: string;
+  /** Capability card this session was launched from (used for tool scoping). */
+  capabilityId?: string | null;
 }
 
 /** Image attachment passed to the model as a native content block (M3). */

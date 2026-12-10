@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { cp, mkdir, writeFile } from "node:fs/promises";
+import { chmodSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { copyFile, cp, mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { WorkbenchDatabase } from "@workbench/database";
 
@@ -77,6 +77,18 @@ export async function createBackup(database: WorkbenchDatabase, dataRoot: string
   await database.sqlite.backup(databaseTarget);
   const databaseSizeBytes = statSync(databaseTarget).size;
 
+  // DB connection passwords are encrypted with this key. Without it a restore
+  // cannot decrypt existing db_connections rows, so it is part of the backup.
+  const keySource = join(dataRoot, ".db-connection-key");
+  let databaseKeySizeBytes = 0;
+  const databaseKeyIncluded = existsSync(keySource);
+  if (databaseKeyIncluded) {
+    const keyTarget = join(target, ".db-connection-key");
+    await copyFile(keySource, keyTarget);
+    chmodSync(keyTarget, 0o600);
+    databaseKeySizeBytes = statSync(keyTarget).size;
+  }
+
   const parts = {} as Record<(typeof PARTS)[number], BackupPartStats>;
   for (const part of PARTS) {
     const source = resolve(dataRoot, part);
@@ -90,13 +102,18 @@ export async function createBackup(database: WorkbenchDatabase, dataRoot: string
   const manifest = {
     createdAt: new Date().toISOString(),
     databaseSizeBytes,
+    databaseKeyIncluded,
+    databaseKeySizeBytes,
     parts,
-    notes: "Restore = stop the server, copy these folders over data/ (keep .env), restart.",
+    notes:
+      "Restore = stop the server, copy these folders and .db-connection-key (if present) over data/, restart.",
   };
   writeFileSync(join(target, "manifest.json"), JSON.stringify(manifest, null, 2));
 
   const sizeBytes =
-    databaseSizeBytes + Object.values(parts).reduce((sum, part) => sum + part.sizeBytes, 0);
+    databaseSizeBytes +
+    databaseKeySizeBytes +
+    Object.values(parts).reduce((sum, part) => sum + part.sizeBytes, 0);
   return { name, createdAt: manifest.createdAt, sizeBytes, databaseSizeBytes, parts };
 }
 
@@ -114,12 +131,14 @@ export async function listBackups(dataRoot: string): Promise<BackupEntry[]> {
         const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
           createdAt: string;
           databaseSizeBytes: number;
+          databaseKeySizeBytes?: number;
           parts: Record<string, BackupPartStats>;
         };
         const parts = {} as Record<(typeof PARTS)[number], BackupPartStats>;
         for (const part of PARTS) parts[part] = manifest.parts?.[part] ?? { files: 0, sizeBytes: 0 };
         const sizeBytes =
           manifest.databaseSizeBytes +
+          (manifest.databaseKeySizeBytes ?? 0) +
           Object.values(parts).reduce((sum, part) => sum + part.sizeBytes, 0);
         entries.push({
           name,
@@ -138,7 +157,12 @@ export async function listBackups(dataRoot: string): Promise<BackupEntry[]> {
     const databaseSizeBytes = existsSync(join(dir, "workbench.db"))
       ? statSync(join(dir, "workbench.db")).size
       : 0;
-    const sizeBytes = databaseSizeBytes + Object.values(parts).reduce((sum, part) => sum + part.sizeBytes, 0);
+    const keyPath = join(dir, ".db-connection-key");
+    const databaseKeySizeBytes = existsSync(keyPath) ? statSync(keyPath).size : 0;
+    const sizeBytes =
+      databaseSizeBytes +
+      databaseKeySizeBytes +
+      Object.values(parts).reduce((sum, part) => sum + part.sizeBytes, 0);
     entries.push({
       name,
       createdAt: `${name.slice(7, 11)}-${name.slice(11, 13)}-${name.slice(13, 15)}`,

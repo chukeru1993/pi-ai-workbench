@@ -1,4 +1,4 @@
-import { KNOWLEDGE_TOOL_SUMMARY, STAGE1_TOOL_SUMMARY } from "@workbench/extensions";
+import { DB_TOOL_SUMMARY, KNOWLEDGE_TOOL_SUMMARY, STAGE1_TOOL_SUMMARY } from "@workbench/extensions";
 import type { ToolCatalogEntry } from "@workbench/shared";
 
 /**
@@ -28,6 +28,11 @@ export const CUSTOM_TOOLS: ToolCatalogEntry[] = [
     description: tool.description,
   })),
   ...KNOWLEDGE_TOOL_SUMMARY.map((tool) => ({
+    name: tool.name,
+    group: "custom" as const,
+    description: tool.description,
+  })),
+  ...DB_TOOL_SUMMARY.map((tool) => ({
     name: tool.name,
     group: "custom" as const,
     description: tool.description,

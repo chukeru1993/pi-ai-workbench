@@ -46,6 +46,7 @@ interface FormState {
   tools: string[];
   skills: string[];
   systemPrompt: string;
+  dbConnectionIds: string[];
 }
 
 const EMPTY_FORM: FormState = {
@@ -61,6 +62,7 @@ const EMPTY_FORM: FormState = {
   tools: ["read", "grep", "find", "ls", "search_playbooks", "get_playbook", "get_knowledge_image"],
   skills: [],
   systemPrompt: "",
+  dbConnectionIds: [],
 };
 
 function toForm(capability: CapabilityDetail): FormState {
@@ -77,6 +79,7 @@ function toForm(capability: CapabilityDetail): FormState {
     tools: capability.profile?.tools.length ? capability.profile.tools : ["read", "grep", "find", "ls"],
     skills: capability.profile?.skills ?? [],
     systemPrompt: capability.profile?.systemPrompt ?? "",
+    dbConnectionIds: capability.dbConnectionIds ?? [],
   };
 }
 
@@ -89,6 +92,7 @@ function toInput(form: FormState): CapabilityInput {
     intro: form.intro.trim() || null,
     examples: form.examples.split("\n").map((line) => line.trim()).filter(Boolean),
     sortOrder: form.sortOrder,
+    dbConnectionIds: form.dbConnectionIds,
     profile: {
       modelProvider: form.modelProvider.trim() || null,
       modelId: form.modelId.trim() || null,
@@ -110,10 +114,15 @@ export default function AdminCapabilitiesPage() {
   });
   const skillsQuery = useQuery({ queryKey: queryKeys.admin.skills, queryFn: () => apiClient.admin.skills() });
   const toolCatalogQuery = useQuery({ queryKey: ["tools", "catalog"], queryFn: () => apiClient.toolCatalog() });
+  const dbConnectionsQuery = useQuery({
+    queryKey: queryKeys.admin.dbConnections,
+    queryFn: () => apiClient.admin.dbConnections(),
+  });
 
   const capabilities = capabilitiesQuery.data ?? [];
   const skills = skillsQuery.data ?? [];
   const toolCatalog = toolCatalogQuery.data ?? [];
+  const dbConnections = (dbConnectionsQuery.data ?? []).filter((connection) => connection.enabled);
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: queryKeys.admin.capabilities });
 
@@ -159,6 +168,14 @@ export default function AdminCapabilitiesPage() {
 
   const patchForm = (patch: Partial<FormState>) => {
     setEditing((current) => (current ? { ...current, form: { ...current.form, ...patch } } : current));
+  };
+
+  const toggleDbConnection = (id: string) => {
+    if (!editing) return;
+    const current = editing.form.dbConnectionIds;
+    patchForm({
+      dbConnectionIds: current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+    });
   };
 
   const save = (event: FormEvent) => {
@@ -289,6 +306,40 @@ export default function AdminCapabilitiesPage() {
                   value={editing.form.tools}
                   onChange={(next) => patchForm({ tools: next })}
                 />
+              </div>
+
+              <div className="grid gap-2">
+                <span className="text-xs font-medium text-muted-foreground">
+                  数据库连接（可多选；需同时勾选 db_* 工具）
+                </span>
+                {dbConnections.length === 0 ? (
+                  <span className="text-xs text-muted-foreground">
+                    暂无启用的连接，请先到「数据库连接」添加。
+                  </span>
+                ) : (
+                  <div className="grid gap-1.5">
+                    {dbConnections.map((connection) => (
+                      <label
+                        key={connection.id}
+                        className="flex cursor-pointer items-start gap-2 rounded-md border border-border p-2 text-xs hover:bg-muted/40"
+                      >
+                        <input
+                          type="checkbox"
+                          className="mt-0.5 size-3.5 accent-primary"
+                          checked={editing.form.dbConnectionIds.includes(connection.id)}
+                          onChange={() => toggleDbConnection(connection.id)}
+                        />
+                        <span className="min-w-0">
+                          <span className="font-medium">{connection.name}</span>
+                          <span className="ml-2 font-mono text-[11px] text-muted-foreground">
+                            {connection.kind === "oracle" ? "Oracle" : "SQL Server"} · {connection.host}:
+                            {connection.port} · {connection.databaseName}
+                          </span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="grid gap-2">

@@ -334,6 +334,22 @@ export function registerPlaybookRoutes(deps: { server: FastifyInstance; config: 
     return playbook;
   });
 
+  /** 相关知识：用标题/产品/分类/标签/错误码走同一检索管线，排除自身，取前 4 条。 */
+  server.get("/api/playbooks/:id/related", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const wid = workspaceOf(request, config);
+    const playbook = repo.getPlaybook(wid, id);
+    if (!playbook || playbook.status !== "published" || !canAccess(request, playbook)) {
+      return fail(reply, 404, `Playbook ${id} not found`);
+    }
+    const query = [playbook.title, playbook.product, playbook.category, ...playbook.tags, ...playbook.errorCodes]
+      .filter(Boolean)
+      .join(" ")
+      .slice(0, 300);
+    const { hits } = repo.searchKnowledgePaged(wid, query, { limit: 12 });
+    return hits.filter((hit) => hit.id !== id).slice(0, 4);
+  });
+
   /**
    * Imported entry images. Stored as data-root-relative files under
    * <knowledgeRoot>/<playbookId>/, so only names from the recorded inventory are

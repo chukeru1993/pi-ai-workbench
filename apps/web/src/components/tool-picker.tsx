@@ -10,7 +10,7 @@ const GROUP_META: Array<{ key: ToolGroup; label: string; hint?: string }> = [
     label: "内置写工具",
     hint: "写工具会显著扩大权限，为成员能力开启前请确认风险。",
   },
-  { key: "custom", label: "知识库与自定义工具" },
+  { key: "custom", label: "知识库、数据库与自定义工具" },
 ];
 
 interface Props {

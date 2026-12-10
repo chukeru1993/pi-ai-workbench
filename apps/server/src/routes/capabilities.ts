@@ -31,6 +31,7 @@ interface CapabilityInput {
   intro?: string | null;
   examples?: string[];
   sortOrder?: number;
+  dbConnectionIds?: string[];
   profile?: ProfileInput;
 }
 
@@ -73,8 +74,34 @@ function parseSkillFrontmatter(content: string): { name: string; description: st
   return name && description ? { name, description } : null;
 }
 
+/** Validate capability database links against the current workspace. */
+function parseDbConnectionIds(
+  repo: Repository,
+  workspaceId: string,
+  raw: unknown,
+): { ids: string[]; error: string | null } {
+  if (raw === undefined) return { ids: [], error: null };
+  if (!Array.isArray(raw)) return { ids: [], error: "数据库连接参数格式不正确" };
+  const ids = [
+    ...new Set(
+      raw
+        .filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+        .map((id) => id.trim()),
+    ),
+  ];
+  const known = new Set(repo.listDbConnections(workspaceId).map((connection) => connection.id));
+  const missing = ids.find((id) => !known.has(id));
+  return missing ? { ids: [], error: `数据库连接不存在：${missing}` } : { ids, error: null };
+}
+
 /** Publish gate: every referenced skill and tool must exist, and the model needs credentials. */
-function publishBlockers(profile: AgentProfileInfo, skillsRoot: string, config: ServerConfig, credentials: EnvCredentialStore): string[] {
+function publishBlockers(
+  profile: AgentProfileInfo,
+  skillsRoot: string,
+  config: ServerConfig,
+  credentials: EnvCredentialStore,
+  dbConnectionIds: string[] = [],
+): string[] {
   const problems: string[] = [];
   const known = new Set(discoverSkillNames(skillsRoot).map((skill) => skill.name));
   for (const skill of profile.skills) {
@@ -84,6 +111,15 @@ function publishBlockers(profile: AgentProfileInfo, skillsRoot: string, config: 
   // card promises something the Agent can never call.
   for (const tool of profile.tools) {
     if (!isKnownTool(tool)) problems.push(`工具不存在：${tool}`);
+  }
+  const dbTools = profile.tools.filter((tool) => tool.startsWith("db_"));
+  if (dbTools.length) {
+    if (dbConnectionIds.length === 0) {
+      problems.push("已勾选数据库工具但未配置数据库连接");
+    }
+    if (!dbTools.includes("db_list_connections")) {
+      problems.push("启用数据库工具时必须同时勾选 db_list_connections");
+    }
   }
   const provider = profile.modelProvider ?? config.model?.provider;
   if (!provider) problems.push("未配置模型（profile 与全局均为空）");
@@ -97,6 +133,7 @@ export function registerCapabilityRoutes({ server, config, database, credentials
   const withProfile = (capability: CapabilityInfo) => ({
     ...capability,
     profile: repo.getAgentProfile(capability.workspaceId, capability.profileId),
+    dbConnectionIds: repo.listCapabilityDbConnections(capability.id),
   });
 
   // ---- Member surface: published cards only ----
@@ -127,6 +164,8 @@ export function registerCapabilityRoutes({ server, config, database, credentials
     const wid = workspaceOf(request, config);
     const body = (request.body ?? {}) as CapabilityInput;
     if (!body.name?.trim()) return fail(reply, 400, "name is required");
+    const dbConnections = parseDbConnectionIds(repo, wid, body.dbConnectionIds);
+    if (dbConnections.error) return fail(reply, 400, dbConnections.error);
     const id = randomUUID();
     const profileId = `cap-${id}`;
     repo.upsertAgentProfile({ id: profileId, workspaceId: wid, name: body.name.trim(), ...profileFields(body.profile) });
@@ -142,6 +181,7 @@ export function registerCapabilityRoutes({ server, config, database, credentials
       examples: body.examples ?? [],
       sortOrder: body.sortOrder ?? 0,
     });
+    repo.setCapabilityDbConnections(id, dbConnections.ids);
     repo.appendAudit({ workspaceId: wid, userId: request.principal?.userId, action: "capability.create", resourceType: "capability", resourceId: id });
     return reply.status(201).send(withProfile(capability));
   });
@@ -153,6 +193,11 @@ export function registerCapabilityRoutes({ server, config, database, credentials
     const existing = repo.getCapability(id);
     if (!existing || existing.workspaceId !== wid) return fail(reply, 404, `Capability ${id} not found`);
     if (!body.name?.trim()) return fail(reply, 400, "name is required");
+    const dbConnections =
+      body.dbConnectionIds === undefined
+        ? null
+        : parseDbConnectionIds(repo, wid, body.dbConnectionIds);
+    if (dbConnections?.error) return fail(reply, 400, dbConnections.error);
     if (body.profile) {
       repo.upsertAgentProfile({ id: existing.profileId, workspaceId: wid, name: body.name.trim(), ...profileFields(body.profile) });
     }
@@ -165,6 +210,7 @@ export function registerCapabilityRoutes({ server, config, database, credentials
       examples: body.examples ?? [],
       sortOrder: body.sortOrder ?? existing.sortOrder,
     });
+    if (dbConnections) repo.setCapabilityDbConnections(id, dbConnections.ids);
     repo.appendAudit({ workspaceId: wid, userId: request.principal?.userId, action: "capability.update", resourceType: "capability", resourceId: id });
     return withProfile(updated);
   });
@@ -180,7 +226,15 @@ export function registerCapabilityRoutes({ server, config, database, credentials
     if (!existing || existing.workspaceId !== wid) return fail(reply, 404, `Capability ${id} not found`);
     if (body.status === "published") {
       const profile = repo.getAgentProfile(wid, existing.profileId);
-      const blockers = profile ? publishBlockers(profile, config.skillsRoot, config, credentials) : ["绑定的 Profile 不存在"];
+      const blockers = profile
+        ? publishBlockers(
+            profile,
+            config.skillsRoot,
+            config,
+            credentials,
+            repo.listCapabilityDbConnections(id),
+          )
+        : ["绑定的 Profile 不存在"];
       if (blockers.length) return fail(reply, 400, `无法发布：${blockers.join("；")}`);
     }
     const updated = repo.updateCapability(id, { status: body.status });

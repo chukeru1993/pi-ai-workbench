@@ -1,6 +1,6 @@
 {
   "name": "@workbench/server",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",
@@ -15,6 +15,7 @@
     "@fastify/cors": "11.4.3",
     "@workbench/agent-runtime": "workspace:*",
     "@workbench/database": "workspace:*",
+    "@workbench/db-gateway": "workspace:*",
     "@workbench/extensions": "workspace:*",
     "@workbench/shared": "workspace:*",
     "fastify": "5.12.8"

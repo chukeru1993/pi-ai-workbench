@@ -14,8 +14,14 @@ import { mapPiEvent, type EventContext } from "./event-mapper.ts";
 import { EnvCredentialStore } from "./env-credential-store.ts";
 import type { AgentRuntime, ProfileRuntimeConfig, RuntimeImage } from "./types.ts";
 
-export interface PiAdapterOptions {
-  /** Root directory for per-workspace session files. */
+/** Context available when resolving per-session custom tools. */
+export interface CustomToolContext {
+  workspaceId: string;
+  sessionId: string;
+  profile?: ProfileRuntimeConfig;
+}
+
+export interface PiAdapterOptions {  /** Root directory for per-workspace session files. */
   sessionRoot: string;
   /** Server-side credential path. Never exposed to the frontend. */
   authPath: string;
@@ -25,8 +31,8 @@ export interface PiAdapterOptions {
   tools?: string[];
   /** Custom tools registered through createAgentSession({ customTools }). */
   customTools?: ToolDefinition[];
-  /** Resolves custom tools per workspace (keeps tool callbacks workspace-scoped). */
-  customToolsForWorkspace?: (workspaceId: string) => ToolDefinition[];
+  /** Resolves custom tools per session (keeps tool callbacks workspace/capability scoped). */
+  customToolsForWorkspace?: (context: CustomToolContext) => ToolDefinition[];
   /** Optional provider/model override. */
   model?: { provider: string; modelId: string };
   /** Root directory containing skill folders (each with SKILL.md). */
@@ -120,6 +126,7 @@ export class PiAdapter implements AgentRuntime {
   private async buildSession(
     cwd: string,
     workspaceId: string,
+    sessionId: string,
     sessionManager: SessionManager,
     profile: ProfileRuntimeConfig,
   ): Promise<{ session: AgentSession; model: string | null }> {
@@ -128,7 +135,10 @@ export class PiAdapter implements AgentRuntime {
     // indiscriminately (task book §5.5). Empty profile.skills => no skills.
     // Extensions: only paths resolved as enabled for this workspace (A1).
     const extensionPaths = this.options.extensionPathsFor?.(workspaceId) ?? [];
-    const availableTools = this.options.customToolsForWorkspace?.(workspaceId) ?? this.options.customTools ?? [];
+    const availableTools =
+      this.options.customToolsForWorkspace?.({ workspaceId, sessionId, profile }) ??
+      this.options.customTools ??
+      [];
     const { allowed, customTools } = this.resolveTools(profile, availableTools);
     const wantsSkills = Boolean(this.options.skillsRoot && profile.skills?.length);
     const wantsExtensions = extensionPaths.length > 0;
@@ -180,7 +190,7 @@ export class PiAdapter implements AgentRuntime {
     if (this.sessions.has(input.id)) throw new Error(`Session ${input.id} already live`);
     const profile = input.profile ?? {};
     const sessionManager = SessionManager.create(input.cwd, this.sessionDir(input.workspaceId));
-    const { session, model } = await this.buildSession(input.cwd, input.workspaceId, sessionManager, profile);
+    const { session, model } = await this.buildSession(input.cwd, input.workspaceId, input.id, sessionManager, profile);
     this.attach(input.id, session, input.workspaceId, input.cwd, profile);
     return { sessionFile: session.sessionFile, model };
   }
@@ -195,7 +205,7 @@ export class PiAdapter implements AgentRuntime {
     if (this.sessions.has(sessionId)) return;
     const resolved = profile ?? {};
     const sessionManager = SessionManager.open(sessionFile, this.sessionDir(workspaceId), cwd);
-    const { session } = await this.buildSession(cwd, workspaceId, sessionManager, resolved);
+    const { session } = await this.buildSession(cwd, workspaceId, sessionId, sessionManager, resolved);
     this.attach(sessionId, session, workspaceId, cwd, resolved);
   }
 
