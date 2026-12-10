@@ -304,7 +304,7 @@ apps/server/src/
 - Oracle：`oracledb` + Instant Client（thick mode）
   - Oracle 11g 不支持 thin mode（thin 仅支持 12.1+），也没有可靠的纯 JS 替代方案
   - 当前 `oracledb` 26.x 要求 Oracle Client 19c+；19c 客户端可连接 11.2 及更高版本
-  - 使用 Instant Client Basic Light（约 30MB，解压即用，无需安装完整 Oracle 客户端、无需 ORACLE_HOME），随服务端部署
+  - 使用 Instant Client Basic Light（19.33 压缩包约 80MB，解压即用，无需安装完整 Oracle 客户端、无需 ORACLE_HOME）；离线包默认不内置（避免包体膨胀），部署时手动放置并通过 `ORACLE_CLIENT_LIB_DIR` 指定目录
   - 连接串按 SID 构造：`(DESCRIPTION=(ADDRESS=(PROTOCOL=TCP)(HOST=...)(PORT=1521))(CONNECT_DATA=(SID=...)))`
   - 版本兼容：同一份 Instant Client 可连接 11g 及后续 19c/21c/23ai（以 Oracle 客户端-数据库兼容矩阵为准）；数据库升级不需要改代码，按需替换 Instant Client 目录即可；若未来所有库都升到 12.1+，可切回 thin mode 去掉客户端
   - 备选是 JDBC thin 边车（需 JVM），复杂度更高，不推荐

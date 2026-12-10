@@ -17,14 +17,12 @@ vi.mock("mssql", () => {
     }
     async query(sql: string) {
       state.queries.push(sql);
-      if (sql.trim() === "SET ROWCOUNT 0") return {};
       this.listener?.(state.metadata);
       return { recordset: state.recordset };
     }
   }
 
   class FakePool {
-    pool = { acquire: () => ({ promise: Promise.resolve({ fake: "connection" }) }) };
     constructor() {
       state.poolCreations += 1;
     }
@@ -32,7 +30,6 @@ vi.mock("mssql", () => {
     request() {
       return new FakeRequest();
     }
-    release() {}
     async close() {}
   }
 
@@ -69,8 +66,11 @@ describe("sqlserver query driver", () => {
       rowCount: 0,
       truncated: false,
     });
-    expect(state.queries.some((sql) => sql.includes("SET ROWCOUNT 101"))).toBe(true);
-    expect(state.queries).toContain("SET ROWCOUNT 0");
+    // ROWCOUNT 限制与重置必须和查询在同一个 batch 里，走 pool.request()。
+    expect(state.queries).toHaveLength(1);
+    expect(state.queries[0]).toContain("SET ROWCOUNT 101");
+    expect(state.queries[0]).toContain("SELECT ID, NAME FROM t WHERE 1 = 0");
+    expect(state.queries[0]).toContain("SET ROWCOUNT 0");
   });
 
   it("returns rows and columns for a non-empty result", async () => {

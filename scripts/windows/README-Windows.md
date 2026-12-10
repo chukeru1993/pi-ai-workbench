@@ -158,3 +158,23 @@ stop-all.bat
 4. 启动服务。版本号见新包 `VERSION`，界面左上角和 `/api/health` 也会显示。
 
 注意：`app\resources\` 采用覆盖方式，不会删除服务器上额外添加的 skill（如 `sql-generator`）。
+
+## 10. Oracle 数据库连接（可选）
+
+Agent 的数据库工具连接 Oracle 11g 时必须使用 thick mode，需要 Oracle Instant Client；为了不让离线包膨胀，**包内不包含**，需要时手动放置：
+
+1. 在服务器上建目录，例如 `D:\pi-ai-workbench\oracle\`，把 `instantclient-basiclite-windows.x64-19.33.0.0.0dbru.zip` 解压进去，得到：
+   ```text
+   D:\pi-ai-workbench\oracle\instantclient_19_33\oci.dll
+   ```
+2. 在 `app\.env` 增加（使用绝对路径）：
+   ```dotenv
+   ORACLE_CLIENT_LIB_DIR=D:\pi-ai-workbench\oracle\instantclient_19_33
+   ```
+3. 重启后端服务，在「管理后台 → 数据库连接」里测试 Oracle 连接。
+
+说明：
+
+- 使用 Instant Client 19.33 Basic Light，可连接 Oracle 11.2 及以上版本；`oracledb` 26.x 要求客户端 19c+。
+- 如果服务器缺少 VC++ 运行库（提示找不到 `msvcp140.dll` / `vcruntime140.dll`），安装 `vc_redist.x64.exe` 后重试。
+- 该目录不要放进 `app\data\`，也不要被升级覆盖命令删除；升级离线包后 `.env` 与 `oracle\` 目录保持不动即可。

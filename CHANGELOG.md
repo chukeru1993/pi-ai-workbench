@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.8.4] - 2026-12-10
+
+### Fixed
+
+- **SQL Server 查询报 `Connection is closed.`**：`db_query` 原先从连接池底层取 tedious 原始连接再构造 `mssql.Request`，在 `mssql` 12.x 下会被判定为连接未建立，导致测试连接、查表结构正常但查询必失败。改为标准 `pool.request()`，并把 `SET ROWCOUNT n`、用户 SQL、`SET ROWCOUNT 0` 放在同一批处理；测试连接与查表结构前补 `SET ROWCOUNT 0`，防止失败批处理在池连接上遗留行数限制。
+
+### Docs
+
+- Windows 部署文档新增「Oracle 数据库连接（可选）」：Instant Client 不随包分发，需要时手动放置并配置 `ORACLE_CLIENT_LIB_DIR`；同步更新部署文档与数据库设计文档。
+
 ## [0.8.3] - 2026-12-10
 
 ### Fixed

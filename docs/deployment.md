@@ -44,7 +44,7 @@
 - `start-all.bat` / `start-server.bat` / `start-web.bat` / `stop-all.bat`
 - `README-Windows.md`、`UPGRADE.txt`（本次升级的替换范围与依赖指纹）
 
-目标机不需要安装 Node、npm 或 Docker。`resources/skills/sql-generator/` 默认不进 Git，也不会进包，需要在服务器上单独拷贝。详细步骤见包内 `README-Windows.md`。
+目标机不需要安装 Node、npm 或 Docker。`resources/skills/sql-generator/` 默认不进 Git，也不会进包，需要在服务器上单独拷贝。Oracle Instant Client **不包含**在包内（Basic Light 约 80MB，避免包体膨胀）；需要 Agent 连接 Oracle 11g 时，按包内 `README-Windows.md` 第 10 节手动放置并配置 `ORACLE_CLIENT_LIB_DIR`。详细步骤见包内 `README-Windows.md`。
 
 ### 内置外部工具（rg / fd）
 
