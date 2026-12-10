@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  FilePenLine,
   GitCompare,
   Loader2,
   Pencil,
@@ -543,12 +542,6 @@ export default function AdminPlaybooksPage() {
                         </Button>
                       </>
                     )}
-                    {selected.origin === "dingtalk" && selected.bodyMd && (
-                      <Button size="sm" variant="outline" onClick={() => setEditorOpen(true)}>
-                        <FilePenLine />
-                        编辑正文
-                      </Button>
-                    )}
                     {selected.status === "published" && (
                       <>
                         <Button
@@ -575,12 +568,17 @@ export default function AdminPlaybooksPage() {
                         重新发布
                       </Button>
                     )}
-                    {selected.status !== "pending" && selected.origin !== "dingtalk" && (
+                    {selected.origin === "dingtalk" && selected.bodyMd ? (
+                      <Button size="sm" variant="outline" onClick={() => setEditorOpen(true)}>
+                        <Pencil />
+                        编辑正文
+                      </Button>
+                    ) : selected.status !== "pending" ? (
                       <Button size="sm" variant="outline" onClick={() => setEditing(true)} disabled={editing}>
                         <Pencil />
                         编辑内容
                       </Button>
-                    )}
+                    ) : null}
                     {selected.supersedesId && (
                       <Button size="sm" variant="outline" onClick={() => setCompareOpen(true)}>
                         <GitCompare />
