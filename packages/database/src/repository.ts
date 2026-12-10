@@ -1610,7 +1610,8 @@ function toAgentProfileInfo(row: AgentProfileRow): AgentProfileInfo {
     description: row.description,
     modelProvider: row.modelProvider,
     modelId: row.modelId,
-    tools: safeParseArray(row.toolsJson),
+    // db_describe 已下线：过滤历史白名单里的残留，避免发布校验报「工具不存在」。
+    tools: safeParseArray(row.toolsJson).filter((tool) => tool !== "db_describe"),
     skills: safeParseArray(row.skillsJson),
     systemPrompt: row.systemPrompt,
   };

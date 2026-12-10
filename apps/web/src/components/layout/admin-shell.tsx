@@ -43,8 +43,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
   return (
-    <div className="flex min-h-dvh flex-col">
-      <header className="sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur">
+    <div className="flex h-dvh flex-col overflow-hidden">
+      <header className="sticky top-0 z-40 shrink-0 border-b border-border bg-background/90 backdrop-blur">
         <div className="flex h-14 items-center gap-3 px-4">
           <Link href="/admin/users" className="flex shrink-0 items-center gap-2 font-semibold">
             <span className="flex size-7 items-center justify-center rounded-lg bg-primary text-primary-foreground">
@@ -73,7 +73,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <nav className="flex gap-1 overflow-x-auto border-b border-border px-2 py-2 lg:hidden">
+      <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-border px-2 py-2 lg:hidden">
         {NAV.map((item) => (
           <Link
             key={item.href}
@@ -89,7 +89,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         ))}
       </nav>
 
-      <div className="flex flex-1">
+      <div className="flex min-h-0 flex-1">
         {/* 左侧页签式导航：贴边、通栏高，激活项带左侧强调条。 */}
         <nav className="hidden w-56 shrink-0 flex-col gap-0.5 border-r border-border bg-card px-3 py-4 lg:sticky lg:top-14 lg:flex lg:h-[calc(100dvh-3.5rem)] lg:overflow-y-auto">
           {NAV.map((item) => (
@@ -109,7 +109,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           ))}
         </nav>
 
-        <main className="min-w-0 flex-1 px-5 py-5">{children}</main>
+        <main className="min-w-0 flex-1 overflow-y-auto px-5 py-5">{children}</main>
       </div>
     </div>
   );

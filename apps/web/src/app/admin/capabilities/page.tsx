@@ -185,8 +185,9 @@ export default function AdminCapabilitiesPage() {
   };
 
   return (
-    <div className="mx-auto grid w-full max-w-[1600px] gap-5">
+    <div className="mx-auto grid w-full max-w-[1600px] gap-5 lg:flex lg:h-[calc(100dvh-6rem)] lg:min-h-0 lg:flex-col">
       <PageHeader
+        className="shrink-0"
         title="能力管理"
         description="能力卡片 = 登录后可见的产品入口，绑定模型、工具白名单、Skills 与系统提示词。"
         actions={
@@ -388,12 +389,12 @@ export default function AdminCapabilitiesPage() {
         </Dialog>
       )}
 
-      <Card>
-        <div className="flex items-center gap-2 border-b border-border p-4">
+      <Card className="flex min-h-0 flex-1 flex-col">
+        <div className="flex shrink-0 items-center gap-2 border-b border-border p-4">
           <h2 className="text-sm font-medium">能力卡片</h2>
           <Badge variant="secondary">{capabilities.length}</Badge>
         </div>
-        <div className="p-2 sm:p-4">
+        <div className="min-h-0 flex-1 overflow-y-auto p-2 sm:p-4">
           {capabilitiesQuery.isLoading ? (
             <div className="grid gap-2">
               {[0, 1, 2].map((key) => (

@@ -98,15 +98,15 @@ export default function AdminAuditPage() {
   const goPage = (next: number) => setPage(Math.min(Math.max(next, 0), totalPages - 1));
 
   return (
-    <div className="grid gap-5">
-      <header>
+    <div className="grid gap-5 lg:flex lg:h-[calc(100dvh-6rem)] lg:min-h-0 lg:flex-col">
+      <header className="shrink-0">
         <h1 className="text-lg font-semibold">审计与运行状态</h1>
         <p className="mt-1 text-xs text-muted-foreground">
           登录、任务、上传、方案提交/审核、能力发布、数据维护等操作的留痕查询。记录不含请求体与凭证内容。
         </p>
       </header>
 
-      <Card className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-6">
+      <Card className="grid min-w-0 shrink-0 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-6">
         <div className="grid gap-1">
           <Label htmlFor="audit-action">动作（前缀）</Label>
           <Combobox
@@ -154,7 +154,8 @@ export default function AdminAuditPage() {
         </div>
       </Card>
 
-      <Card className="p-0">
+      <Card className="flex min-h-0 flex-1 flex-col p-0">
+        <div className="min-h-0 flex-1 overflow-y-auto">
         {query.isLoading ? (
           <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
             <Loader2 className="size-4 animate-spin" />
@@ -203,10 +204,11 @@ export default function AdminAuditPage() {
             </table>
           </div>
         )}
+        </div>
       </Card>
 
       {result && result.total > 0 && (
-        <div className="flex items-center justify-between text-xs text-muted-foreground">
+        <div className="flex shrink-0 items-center justify-between text-xs text-muted-foreground">
           <span>
             共 {result.total} 条 · 第 {page + 1} / {totalPages} 页
           </span>

@@ -33,10 +33,10 @@ description: 在回答 HIS/EMR/平台新 HIS 问题、编写或核对 SQL 时，
    - 返回空列表：说明当前能力未配置数据库连接，请管理员在「数据库管理」中配置并在能力中勾选；不要猜连接 ID。
    - 返回多个连接：按业务系统、连接名和库名选择，不确定时向用户确认。
 
-3. **确认表结构**
-   - 不传 `table`：先列出 schema/表，确认目标表存在。
-   - 传 `table`：确认列名、类型、可空性。
-   - 禁止猜表名；禁止把“对象名无效”当成连接问题直接下结论。
+3. **确认表结构（用 db_query 查元数据）**
+   - SQL Server：查 `INFORMATION_SCHEMA.TABLES` / `INFORMATION_SCHEMA.COLUMNS`，带 `TABLE_SCHEMA`、`TABLE_NAME` 条件。
+   - Oracle：查 `ALL_TABLES` / `ALL_TAB_COLUMNS`，按 `OWNER`、`TABLE_NAME` 过滤（表名默认大写）。
+   - 一次只查目标表，禁止全库拉取；禁止猜表名；禁止把“对象名无效”当成连接问题直接下结论。
 
 4. **执行只读 SQL**
    - 只使用一条 `SELECT` 或 `WITH` 查询。
@@ -98,10 +98,24 @@ SELECT * FROM (
 ) WHERE ROWNUM <= 10;
 ```
 
-### 先确认结构
+### 先确认结构（db_query 查元数据）
 
-```text
-db_describe(connectionId, schema="dbo", table="brryxx")
+SQL Server：
+
+```sql
+SELECT COLUMN_NAME, DATA_TYPE, IS_NULLABLE
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = 'dbo' AND TABLE_NAME = 'brryxx'
+ORDER BY ORDINAL_POSITION;
+```
+
+Oracle：
+
+```sql
+SELECT COLUMN_NAME, DATA_TYPE, NULLABLE
+FROM ALL_TAB_COLUMNS
+WHERE OWNER = 'EMR' AND TABLE_NAME = 'BRRYXX'
+ORDER BY COLUMN_ID;
 ```
 
 ## 输出约束

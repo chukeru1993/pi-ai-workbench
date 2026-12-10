@@ -54,30 +54,4 @@ export interface DbQueryFailure {
 
 export type DbQueryOutcome = DbQuerySuccess | DbQueryFailure;
 
-export interface DbTableInfo {
-  schema: string | null;
-  name: string;
-}
-
-export interface DbColumnInfo {
-  name: string;
-  type: string;
-  nullable: boolean;
-}
-
-export interface DbDescribeSuccess {
-  ok: true;
-  tables: DbTableInfo[];
-  columns: DbColumnInfo[];
-  truncated: boolean;
-}
-
-export interface DbDescribeFailure {
-  ok: false;
-  code: DbErrorCode;
-  message: string;
-}
-
-export type DbDescribeOutcome = DbDescribeSuccess | DbDescribeFailure;
-
 export type SqlDialect = "sqlserver" | "oracle";

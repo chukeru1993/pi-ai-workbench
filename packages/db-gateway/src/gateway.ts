@@ -1,10 +1,9 @@
 import { decryptSecret, encryptSecret, loadOrCreateKey } from "./crypto.ts";
 import { sanitizeDbError } from "./errors.ts";
-import { closeOraclePools, describeOracle, queryOracle, testOracle } from "./drivers/oracle.ts";
-import { closeSqlServerPools, describeSqlServer, querySqlServer, testSqlServer } from "./drivers/sqlserver.ts";
+import { closeOraclePools, queryOracle, testOracle } from "./drivers/oracle.ts";
+import { closeSqlServerPools, querySqlServer, testSqlServer } from "./drivers/sqlserver.ts";
 import type {
   DbConnectionConfig,
-  DbDescribeOutcome,
   DbQueryOutcome,
   DbTestResult,
 } from "./types.ts";
@@ -24,7 +23,6 @@ export interface DbGatewayApi {
   encrypt(password: string): string;
   decrypt(payload: string): string;
   testConnection(config: DbConnectionConfig): Promise<DbTestResult>;
-  describe(config: DbConnectionConfig, schema?: string, table?: string): Promise<DbDescribeOutcome>;
   query(config: DbConnectionConfig, sql: string, maxRows: number): Promise<DbQueryOutcome>;
   /** Close the pool for one edited/deleted connection. */
   closePool?(connectionId: string): Promise<void>;
@@ -73,16 +71,6 @@ export class DbGateway implements DbGatewayApi {
         message: sanitizeDbError(error, config.password),
       };
     }
-  }
-
-  async describe(
-    config: DbConnectionConfig,
-    schema?: string,
-    table?: string,
-  ): Promise<DbDescribeOutcome> {
-    return config.kind === "oracle"
-      ? describeOracle(config, schema, table, this.oracleLibDir)
-      : describeSqlServer(config, schema, table);
   }
 
   async query(config: DbConnectionConfig, sql: string, maxRows: number): Promise<DbQueryOutcome> {

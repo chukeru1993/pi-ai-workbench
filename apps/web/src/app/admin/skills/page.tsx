@@ -63,8 +63,9 @@ export default function AdminSkillsPage() {
   };
 
   return (
-    <div className="mx-auto grid w-full max-w-[1600px] gap-5">
+    <div className="mx-auto grid w-full max-w-[1600px] gap-5 lg:flex lg:h-[calc(100dvh-6rem)] lg:min-h-0 lg:flex-col">
       <PageHeader
+        className="shrink-0"
         title="Skill 管理"
         description="Skill 以 resources/skills/<name>/SKILL.md 文件存储。可新建、导入单个 Markdown 并在线编辑，保存后对新建会话生效。"
         actions={
@@ -97,7 +98,7 @@ export default function AdminSkillsPage() {
         }
       />
 
-      <Card className="p-2 sm:p-4">
+      <Card className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2 sm:p-4">
         {skillsQuery.isLoading ? (
           <div className="grid gap-2">
             {[0, 1, 2].map((key) => (

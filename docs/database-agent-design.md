@@ -140,7 +140,7 @@
 
 ## 5. Agent 工具设计
 
-新增 3 个自定义工具，归入「数据库工具」分组，可在能力配置里勾选：
+新增 2 个自定义工具，归入「数据库工具」分组，可在能力配置里勾选：
 
 ### 5.1 `db_list_connections`
 
@@ -153,23 +153,7 @@
 ]
 ```
 
-### 5.2 `db_describe`
-
-参数：
-
-```json
-{ "connectionId": "db_xxx", "schema": "dbo", "table": "brryxx" }
-```
-
-返回：
-
-- 不传 table：schema/表清单（最多 500 条）
-- 传 table：列名、类型、可空、注释
-- SQL Server 查 `INFORMATION_SCHEMA` / `sys.*`
-- Oracle 查 `ALL_TABLES` / `ALL_TAB_COLUMNS`，按 `OWNER` 过滤
-- 输出限 50KB，超出截断并标记
-
-### 5.3 `db_query`
+### 5.2 `db_query`
 
 参数：
 
@@ -198,7 +182,7 @@
 - 错误返回结构化错误码：`CONNECTION_NOT_FOUND` / `NOT_ALLOWED` / `SQL_REJECTED` / `TIMEOUT` / `DB_ERROR`
 - 不向 Agent 暴露 host/port/username/password
 
-### 5.4 工具可用性
+### 5.3 工具可用性
 
 - 能力配置新增「数据库连接」多选区，只列出当前 workspace 下已启用的 test 连接
 - 只有勾选了连接，且勾选了 `db_*` 工具的能力，Agent 才能调用
@@ -295,7 +279,7 @@ packages/db-gateway/
 
 apps/server/src/
   routes/db-connections.ts   # 管理端 CRUD/test
-  tools/db-tools.ts          # db_list_connections / db_describe / db_query
+  tools/db-tools.ts          # db_list_connections / db_query
 ```
 
 依赖选择：
@@ -320,7 +304,7 @@ description: 在回答 HIS/EMR/平台问题或生成 SQL 时，连接业务测�
 工作流：
 1. 判断问题属于 HIS（SQL Server）、EMR（Oracle）还是平台新 HIS（Oracle）
 2. 调用 db_list_connections 找到目标连接
-3. 用 db_describe 确认 schema/表/字段，禁止猜表名
+3. 用 db_query 查 `INFORMATION_SCHEMA` / `ALL_TAB_COLUMNS` 确认 schema/表/字段，禁止猜表名
 4. 编写只读 SQL，调用 db_query 验证
 5. 回答中标注：连接名、验证时间、查询结论；未验证的部分明确说明
 6. 不尝试任何写入；需要改数据时提示用户走人工流程
@@ -349,7 +333,7 @@ description: 在回答 HIS/EMR/平台问题或生成 SQL 时，连接业务测�
 | 阶段 | 内容 | 验收 |
 | --- | --- | --- |
 | P1 连接管理 | 数据表、加密、CRUD、测试连接、管理页面 | 能成功测试 SQL Server + Oracle 测试库；密码不回显 |
-| P2 Agent 查询 | db-gateway、SQL 校验、db_query/db_describe/db_list_connections、能力授权 | Agent 能查数据；UPDATE/DELETE 被拒绝；超时/行数限制生效 |
+| P2 Agent 查询 | db-gateway、SQL 校验、db_query/db_list_connections、能力授权 | Agent 能查数据；UPDATE/DELETE 被拒绝；超时/行数限制生效 |
 | P3 体验与审计 | DB 工具卡片、审计页、db-verification Skill | 全链路可追溯 |
 
 P1/P2/P3 已落地：`packages/db-gateway`、`apps/server/src/routes/db-connections.ts`、`apps/server/src/db-agent.ts`、`packages/extensions/src/db-tools.ts`、`/admin/databases`、`/admin/db-audits`、聊天数据库工具卡片、能力编辑页数据库多选、`resources/skills/db-verification/SKILL.md`。

@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.8.5] - 2026-12-10
+
+### Removed
+
+- **`db_describe` 工具下线**：数据库工具只保留 `db_list_connections` 与 `db_query`；确认表结构改为用 `db_query` 查询 `INFORMATION_SCHEMA` / `ALL_TAB_COLUMNS`。同步删除网关 `describe` 接口、SQL Server/Oracle describe 实现、前端结构卡片与工具标签；历史能力白名单中的 `db_describe` 在读取 Profile 时自动过滤，避免发布校验报「工具不存在」；历史会话中的旧调用走通用工具卡片展示原始结果。
+
+### Fixed
+
+- **管理后台底部内容不可见**：后台外壳改为固定视口高度，页头与侧栏固定、内容区 `main` 独立滚动；用户管理、能力管理、Skill 管理、数据库连接、查询审计、审计与状态、知识看板改为固定高度工作区，页头/筛选固定、列表内部滚动，翻页始终可见。
+
+### Docs
+
+- `db-verification` Skill 更新为用 `db_query` 查元数据；数据库工具设计文档同步改为 2 个工具。
+
 ## [0.8.4] - 2026-12-10
 
 ### Fixed

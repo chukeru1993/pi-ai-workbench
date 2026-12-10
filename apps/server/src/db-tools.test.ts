@@ -20,7 +20,6 @@ function deps(overrides: Partial<DbToolDeps> = {}): DbToolDeps {
         environment: "test",
       },
     ],
-    describe: async () => ({ ok: true, tables: [], columns: [], truncated: false }),
     query: async () => ({
       ok: true,
       columns: ["ID"],
@@ -34,6 +33,11 @@ function deps(overrides: Partial<DbToolDeps> = {}): DbToolDeps {
 }
 
 describe("database agent tools", () => {
+  it("advertises only db_list_connections and db_query", () => {
+    expect(DB_TOOL_SUMMARY.map((tool) => tool.name)).toEqual(["db_list_connections", "db_query"]);
+    expect(createDbTools(deps()).map((tool) => tool.name)).toEqual(["db_list_connections", "db_query"]);
+  });
+
   it("describes Oracle 11g row limiting accurately", () => {
     const description = DB_TOOL_SUMMARY.find((tool) => tool.name === "db_query")?.description ?? "";
     expect(description).toContain("Oracle 11g uses ROWNUM");

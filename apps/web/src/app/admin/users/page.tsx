@@ -106,13 +106,19 @@ export default function AdminUsersPage() {
   };
 
   return (
-    <div className="mx-auto grid w-full max-w-[1600px] gap-5">
-<PageHeader title="用户管理" description="创建账号、启停用、调整角色与重置密码。新账号首次登录必须修改密码。" />
+    <div className="mx-auto grid w-full max-w-[1600px] gap-5 lg:flex lg:h-[calc(100dvh-6rem)] lg:min-h-0 lg:flex-col">
+      <PageHeader
+        className="shrink-0"
+        title="用户管理"
+        description="创建账号、启停用、调整角色与重置密码。新账号首次登录必须修改密码。"
+      />
 
-      <CreateUserForm busy={createMutation.isPending} onCreate={(input) => createMutation.mutateAsync(input)} />
+      <div className="shrink-0">
+        <CreateUserForm busy={createMutation.isPending} onCreate={(input) => createMutation.mutateAsync(input)} />
+      </div>
 
       {notice && (
-        <Alert variant="success">
+        <Alert variant="success" className="shrink-0">
           <AlertDescription className="flex flex-wrap items-center gap-3">
             <span>
               初始密码（仅显示这一次，请转交给成员）：
@@ -127,8 +133,8 @@ export default function AdminUsersPage() {
         </Alert>
       )}
 
-      <Card>
-        <div className="flex flex-wrap items-center gap-2 border-b border-border p-4">
+      <Card className="flex min-h-0 flex-1 flex-col">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border p-4">
           <h2 className="text-sm font-medium">账号列表</h2>
           <Badge variant="secondary">{users.length}</Badge>
           <div className="relative ml-auto w-full sm:w-64">
@@ -142,7 +148,7 @@ export default function AdminUsersPage() {
           </div>
         </div>
 
-        <div className="p-2 sm:p-4">
+        <div className="min-h-0 flex-1 overflow-y-auto p-2 sm:p-4">
           {usersQuery.isLoading ? (
             <div className="grid gap-2">
               {[0, 1, 2, 3].map((key) => (

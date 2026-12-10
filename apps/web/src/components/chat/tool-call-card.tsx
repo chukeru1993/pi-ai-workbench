@@ -28,7 +28,8 @@ export function ToolCallCard({ call }: { call: ToolCallView }) {
   const Icon = meta.icon;
   const args = pretty(call.args);
   const result = pretty(call.result ?? call.error);
-  const isDbTool = call.name.startsWith("db_");
+  // 仅剩这两个数据库工具；历史会话里的 db_describe 走通用卡片展示原始结果。
+  const isDbTool = call.name === "db_list_connections" || call.name === "db_query";
   const hasDetail = isDbTool || Boolean(args.trim() || result.trim());
   const ToolIcon = isDbTool ? Database : Wrench;
 

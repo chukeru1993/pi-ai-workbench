@@ -3,7 +3,6 @@ import { classifyDbError, sanitizeDbError } from "../errors.ts";
 import { limitRows, normalizeRow } from "../format.ts";
 import type {
   DbConnectionConfig,
-  DbDescribeOutcome,
   DbQueryOutcome,
 } from "../types.ts";
 
@@ -121,82 +120,4 @@ export async function querySqlServer(
       durationMs: Date.now() - startedAt,
     };
   }
-}
-
-export async function describeSqlServer(
-  config: DbConnectionConfig,
-  schema: string | undefined,
-  table: string | undefined,
-): Promise<DbDescribeOutcome> {
-  try {
-    const sql = (await import("mssql")).default;
-    const pool = await getPool(config);
-    const request = pool.request();
-
-    if (!table) {
-      const result = await request.query(`
-        SET ROWCOUNT 0;
-        SELECT TABLE_SCHEMA AS [schema], TABLE_NAME AS [name]
-        FROM INFORMATION_SCHEMA.TABLES
-        WHERE TABLE_TYPE IN ('BASE TABLE', 'VIEW')
-        ORDER BY TABLE_SCHEMA, TABLE_NAME`);
-      const rows = (result.recordset ?? []) as Array<{ schema: string; name: string }>;
-      return {
-        ok: true,
-        tables: rows.slice(0, 500).map((row) => ({ schema: row.schema, name: row.name })),
-        columns: [],
-        truncated: rows.length > 500,
-      };
-    }
-
-    request.input("table", sql.NVarChar, table);
-    request.input("schema", sql.NVarChar, schema ?? null);
-    const result = await request.query(`
-      SET ROWCOUNT 0;
-      SELECT COLUMN_NAME AS [name], DATA_TYPE AS [type], IS_NULLABLE AS [nullable],
-             CHARACTER_MAXIMUM_LENGTH AS [maxLength], NUMERIC_PRECISION AS [precision],
-             NUMERIC_SCALE AS [scale]
-      FROM INFORMATION_SCHEMA.COLUMNS
-      WHERE TABLE_NAME = @table AND (@schema IS NULL OR TABLE_SCHEMA = @schema)
-      ORDER BY ORDINAL_POSITION`);
-    const rows = (result.recordset ?? []) as Array<{
-      name: string;
-      type: string;
-      nullable: string;
-      maxLength: number | null;
-      precision: number | null;
-      scale: number | null;
-    }>;
-    return {
-      ok: true,
-      tables: [],
-      columns: rows.slice(0, 500).map((row) => ({
-        name: row.name,
-        type: formatSqlServerType(row),
-        nullable: row.nullable === "YES",
-      })),
-      truncated: rows.length > 500,
-    };
-  } catch (error) {
-    return {
-      ok: false,
-      code: classifyDbError(error),
-      message: sanitizeDbError(error, config.password),
-    };
-  }
-}
-
-function formatSqlServerType(row: {
-  type: string;
-  maxLength: number | null;
-  precision: number | null;
-  scale: number | null;
-}): string {
-  if (row.maxLength != null && row.maxLength > 0) {
-    return `${row.type}(${row.maxLength === -1 ? "max" : row.maxLength})`;
-  }
-  if (row.precision != null) {
-    return `${row.type}(${row.precision},${row.scale ?? 0})`;
-  }
-  return row.type;
 }

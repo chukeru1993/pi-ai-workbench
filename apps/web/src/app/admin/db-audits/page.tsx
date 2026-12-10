@@ -82,8 +82,9 @@ export default function AdminDbAuditsPage() {
   };
 
   return (
-    <div className="mx-auto grid w-full max-w-[1600px] gap-5">
+    <div className="mx-auto grid w-full max-w-[1600px] gap-5 lg:flex lg:h-[calc(100dvh-6rem)] lg:min-h-0 lg:flex-col">
       <PageHeader
+        className="shrink-0"
         title="数据库查询审计"
         description="Agent 通过 db_query 执行的只读查询留痕。仅记录 SQL 与指标，不保存查询结果。"
         actions={
@@ -97,7 +98,7 @@ export default function AdminDbAuditsPage() {
         }
       />
 
-      <Card className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-6">
+      <Card className="grid min-w-0 shrink-0 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-6">
         <div className="grid gap-1">
           <Label>数据库连接</Label>
           <Combobox
@@ -175,7 +176,8 @@ export default function AdminDbAuditsPage() {
         </div>
       </Card>
 
-      <Card className="p-2 sm:p-4">
+      <Card className="flex min-h-0 flex-1 flex-col p-2 sm:p-4">
+        <div className="min-h-0 flex-1 overflow-y-auto">
         {query.isLoading ? (
           <div className="grid gap-2">
             {[0, 1, 2].map((key) => (
@@ -246,8 +248,10 @@ export default function AdminDbAuditsPage() {
           </div>
         )}
 
+        </div>
+
         {result && result.total > PAGE_SIZE && (
-          <div className="flex items-center justify-end gap-2 border-t border-border px-3 py-3 text-xs text-muted-foreground">
+          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-3 py-3 text-xs text-muted-foreground">
             <span>
               第 {page + 1} / {totalPages} 页，共 {result.total} 条
             </span>

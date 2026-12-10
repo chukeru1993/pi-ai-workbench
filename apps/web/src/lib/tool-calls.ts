@@ -11,7 +11,6 @@ export const TOOL_LABELS: Record<string, string> = {
   get_playbook: "读取方案",
   get_knowledge_image: "查看知识库图片",
   db_list_connections: "列出数据库连接",
-  db_describe: "查看数据库结构",
   db_query: "查询测试数据库",
 };
 

@@ -35,8 +35,8 @@ export default function AdminKnowledgeStatsPage() {
     : [];
 
   return (
-    <div className="grid gap-5">
-      <header className="flex flex-wrap items-center gap-2">
+    <div className="grid gap-5 lg:flex lg:h-[calc(100dvh-6rem)] lg:min-h-0 lg:flex-col">
+      <header className="flex shrink-0 flex-wrap items-center gap-2">
         <div>
           <h1 className="text-lg font-semibold">知识看板</h1>
           <p className="mt-1 text-xs text-muted-foreground">
@@ -52,7 +52,7 @@ export default function AdminKnowledgeStatsPage() {
       </header>
 
       {statsQuery.isLoading && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid shrink-0 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {[0, 1, 2, 3, 4, 5, 6, 7].map((key) => (
             <Skeleton key={key} className="h-20 w-full rounded-lg" />
           ))}
@@ -66,7 +66,7 @@ export default function AdminKnowledgeStatsPage() {
       )}
 
       {stats && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid shrink-0 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {metrics.map((metric) => (
             <Card key={metric.label} className="p-4">
               <div className="text-2xl font-semibold tabular-nums">{metric.value}</div>
@@ -77,12 +77,12 @@ export default function AdminKnowledgeStatsPage() {
       )}
 
       {stats && (
-        <Card>
-          <div className="flex items-center gap-2 border-b border-border p-4">
+        <Card className="flex min-h-0 flex-1 flex-col">
+          <div className="flex shrink-0 items-center gap-2 border-b border-border p-4">
             <h2 className="text-sm font-medium">高频未命中查询</h2>
             <Badge variant="secondary">{stats.topUnresolved.length}</Badge>
           </div>
-          <div className="p-2 sm:p-4">
+          <div className="min-h-0 flex-1 overflow-y-auto p-2 sm:p-4">
             {stats.topUnresolved.length === 0 ? (
               <EmptyState
                 icon={<BarChart3 className="size-5" />}

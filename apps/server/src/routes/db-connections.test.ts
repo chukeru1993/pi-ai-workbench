@@ -8,7 +8,6 @@ import { createDatabase, Repository } from "@workbench/database";
 import type { AgentRuntime } from "@workbench/agent-runtime";
 import type {
   DbConnectionConfig,
-  DbDescribeOutcome,
   DbGatewayApi,
   DbQueryOutcome,
   DbTestResult,
@@ -47,10 +46,6 @@ class FakeGateway implements DbGatewayApi {
       return { ok: false, durationMs: 3, version: null, database: null, message: "登录失败" };
     }
     return { ok: true, durationMs: 5, version: "Microsoft SQL Server 2019", database: config.databaseName, message: null };
-  }
-
-  async describe(): Promise<DbDescribeOutcome> {
-    return { ok: true, tables: [], columns: [], truncated: false };
   }
 
   async query(): Promise<DbQueryOutcome> {

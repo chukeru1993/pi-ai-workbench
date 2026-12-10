@@ -9,17 +9,6 @@ export interface DbToolConnection {
   environment: "test";
 }
 
-export interface DbToolColumn {
-  name: string;
-  type: string;
-  nullable: boolean;
-}
-
-export interface DbToolTable {
-  schema: string | null;
-  name: string;
-}
-
 export interface DbToolQuerySuccess {
   ok: true;
   columns: string[];
@@ -38,28 +27,14 @@ export interface DbToolFailure {
 
 export type DbToolQueryOutcome = DbToolQuerySuccess | DbToolFailure;
 
-export interface DbToolDescribeSuccess {
-  ok: true;
-  tables: DbToolTable[];
-  columns: DbToolColumn[];
-  truncated: boolean;
-}
-
-export type DbToolDescribeOutcome = DbToolDescribeSuccess | DbToolFailure;
-
 export interface DbToolDeps {
   listConnections: () => DbToolConnection[];
-  describe: (connectionId: string, schema?: string, table?: string) => Promise<DbToolDescribeOutcome>;
   query: (connectionId: string, sql: string, maxRows?: number) => Promise<DbToolQueryOutcome>;
 }
 
 const LIST_DESCRIPTION =
   "List business test database connections available to this capability. " +
-  "Call this before db_describe/db_query. An empty list means no database access is configured.";
-
-const DESCRIBE_DESCRIPTION =
-  "Inspect a business test database before writing SQL. Without `table`, lists schemas/tables " +
-  "(max 500); with `table`, returns column names, types and nullability. Never guess table names.";
+  "Call this before db_query. An empty list means no database access is configured.";
 
 const QUERY_DESCRIPTION =
   "Execute one read-only SELECT/WITH statement against a business test database. " +
@@ -70,7 +45,6 @@ const QUERY_DESCRIPTION =
 /** Advertised copy for /api/tools/catalog and capability publish validation. */
 export const DB_TOOL_SUMMARY: ReadonlyArray<{ name: string; description: string }> = [
   { name: "db_list_connections", description: LIST_DESCRIPTION },
-  { name: "db_describe", description: DESCRIBE_DESCRIPTION },
   { name: "db_query", description: QUERY_DESCRIPTION },
 ];
 
@@ -98,36 +72,6 @@ export function createDbTools(deps: DbToolDeps) {
     async execute() {
       const connections = deps.listConnections();
       return textResult(connections, { count: connections.length });
-    },
-  });
-
-  const describe = defineTool({
-    name: "db_describe",
-    label: "Describe Database Tables",
-    description: DESCRIBE_DESCRIPTION,
-    promptSnippet: "db_describe(connectionId, schema?, table?): list tables or inspect columns",
-    parameters: Type.Object({
-      connectionId: Type.String({ description: "Connection id from db_list_connections", maxLength: 100 }),
-      schema: Type.Optional(Type.String({ description: "Schema/owner; omit for the default schema", maxLength: 100 })),
-      table: Type.Optional(Type.String({ description: "Table name; omit to list tables", maxLength: 200 })),
-    }),
-    async execute(_toolCallId, params) {
-      const outcome = await deps.describe(params.connectionId, params.schema, params.table);
-      if (!outcome.ok) {
-        return textResult(
-          {
-            connectionId: params.connectionId,
-            connection: connectionOf(params.connectionId),
-            ok: false,
-            error: { code: outcome.code, message: outcome.message },
-          },
-          { ok: false, code: outcome.code },
-        );
-      }
-      return textResult(
-        { connectionId: params.connectionId, connection: connectionOf(params.connectionId), ...outcome },
-        { ok: true, tables: outcome.tables.length, columns: outcome.columns.length, truncated: outcome.truncated },
-      );
     },
   });
 
@@ -161,5 +105,5 @@ export function createDbTools(deps: DbToolDeps) {
     },
   });
 
-  return [listConnections, describe, query];
+  return [listConnections, query];
 }

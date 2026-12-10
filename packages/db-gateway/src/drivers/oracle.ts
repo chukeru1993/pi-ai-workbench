@@ -3,7 +3,6 @@ import { classifyDbError, sanitizeDbError } from "../errors.ts";
 import { limitRows, normalizeRow } from "../format.ts";
 import type {
   DbConnectionConfig,
-  DbDescribeOutcome,
   DbQueryOutcome,
 } from "../types.ts";
 
@@ -158,90 +157,4 @@ export async function queryOracle(
       durationMs: Date.now() - startedAt,
     };
   }
-}
-
-export async function describeOracle(
-  config: DbConnectionConfig,
-  schema: string | undefined,
-  table: string | undefined,
-  libDir: string | undefined,
-): Promise<DbDescribeOutcome> {
-  try {
-    const { oracledb, connection } = await connect(config, libDir);
-    try {
-      if (!table) {
-        // FETCH FIRST is 12c+; ROWNUM keeps 11g compatible.
-        const result = await connection.execute(
-          `SELECT * FROM (
-             SELECT OWNER AS "schema", TABLE_NAME AS "name"
-             FROM ALL_TABLES
-             WHERE OWNER = NVL(UPPER(:owner), SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA'))
-             ORDER BY TABLE_NAME
-           ) WHERE ROWNUM <= 501`,
-          { owner: schema ?? null },
-          { outFormat: oracledb.OUT_FORMAT_OBJECT },
-        );
-        const rows = (result.rows ?? []) as Array<{ schema: string; name: string }>;
-        return {
-          ok: true,
-          tables: rows.slice(0, 500).map((row) => ({ schema: row.schema, name: row.name })),
-          columns: [],
-          truncated: rows.length > 500,
-        };
-      }
-
-      const result = await connection.execute(
-        `SELECT COLUMN_NAME AS "name", DATA_TYPE AS "type", NULLABLE AS "nullable",
-                DATA_LENGTH AS "dataLength", DATA_PRECISION AS "precision", DATA_SCALE AS "scale"
-         FROM ALL_TAB_COLUMNS
-         WHERE OWNER = NVL(UPPER(:owner), SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA'))
-           AND TABLE_NAME = UPPER(:table)
-         ORDER BY COLUMN_ID`,
-        { owner: schema ?? null, table },
-        { outFormat: oracledb.OUT_FORMAT_OBJECT },
-      );
-      const rows = (result.rows ?? []) as Array<{
-        name: string;
-        type: string;
-        nullable: string;
-        dataLength: number | null;
-        precision: number | null;
-        scale: number | null;
-      }>;
-      return {
-        ok: true,
-        tables: [],
-        columns: rows.slice(0, 500).map((row) => ({
-          name: row.name,
-          type: formatOracleType(row),
-          nullable: row.nullable === "Y",
-        })),
-        truncated: rows.length > 500,
-      };
-    } finally {
-      await connection.close();
-    }
-  } catch (error) {
-    return {
-      ok: false,
-      code: classifyDbError(error),
-      message: sanitizeDbError(error, config.password),
-    };
-  }
-}
-
-function formatOracleType(row: {
-  type: string;
-  dataLength: number | null;
-  precision: number | null;
-  scale: number | null;
-}): string {
-  const base = row.type;
-  if (["VARCHAR2", "CHAR", "NVARCHAR2", "NCHAR", "RAW"].includes(base) && row.dataLength != null) {
-    return `${base}(${row.dataLength})`;
-  }
-  if (base === "NUMBER" && row.precision != null) {
-    return `${base}(${row.precision},${row.scale ?? 0})`;
-  }
-  return base;
 }

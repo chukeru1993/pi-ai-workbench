@@ -29,23 +29,11 @@ interface QueryPayload {
   error?: DbErrorView;
 }
 
-interface DescribePayload {
-  ok?: boolean;
-  connection?: ConnectionView | null;
-  connectionId?: string;
-  tables?: Array<{ schema?: string | null; name?: string }>;
-  columns?: Array<{ name?: string; type?: string; nullable?: boolean }>;
-  truncated?: boolean;
-  error?: DbErrorView;
-}
-
 interface ListPayload extends Array<ConnectionView> {}
 
 interface DbQueryArgs {
   connectionId?: string;
   sql?: string;
-  schema?: string;
-  table?: string;
   maxRows?: number;
 }
 
@@ -205,71 +193,6 @@ function QueryDetail({ payload, call, args }: { payload: QueryPayload | null; ca
   );
 }
 
-function DescribeDetail({
-  payload,
-  call,
-  args,
-}: {
-  payload: DescribePayload | null;
-  call: ToolCallView;
-  args: DbQueryArgs;
-}) {
-  const tables = payload?.tables ?? [];
-  const columns = payload?.columns ?? [];
-  return (
-    <div className="grid gap-3">
-      <ConnectionLine connection={payload?.connection} connectionId={payload?.connectionId ?? args.connectionId} />
-      {(args.schema || args.table) && (
-        <div className="font-mono text-[11px] text-muted-foreground">
-          {args.schema ? `${args.schema}.` : ""}
-          {args.table ?? "全部表"}
-        </div>
-      )}
-      <ErrorLine error={payload?.error} />
-      {!payload && call.error && <p className="font-mono text-[11px] text-destructive">{call.error}</p>}
-      {tables.length > 0 && (
-        <div className="max-h-64 overflow-auto rounded border border-border">
-          {tables.slice(0, 200).map((table, index) => (
-            <div
-              key={`${table.schema ?? ""}.${table.name ?? index}`}
-              className="border-b border-border/60 px-2 py-1.5 font-mono text-[11px] last:border-0"
-            >
-              {table.schema ? `${table.schema}.` : ""}
-              {table.name}
-            </div>
-          ))}
-        </div>
-      )}
-      {columns.length > 0 && (
-        <div className="max-h-64 overflow-auto rounded border border-border">
-          <table className="w-full border-collapse text-[11px]">
-            <thead className="sticky top-0 bg-muted text-left text-muted-foreground">
-              <tr>
-                <th className="px-2 py-1.5 font-medium">列名</th>
-                <th className="px-2 py-1.5 font-medium">类型</th>
-                <th className="px-2 py-1.5 font-medium">可空</th>
-              </tr>
-            </thead>
-            <tbody>
-              {columns.map((column, index) => (
-                <tr key={`${column.name ?? index}`} className="border-t border-border/60">
-                  <td className="px-2 py-1.5 font-mono">{column.name}</td>
-                  <td className="px-2 py-1.5 font-mono text-muted-foreground">{column.type}</td>
-                  <td className="px-2 py-1.5 text-muted-foreground">{column.nullable ? "是" : "否"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {payload && tables.length === 0 && columns.length === 0 && payload.ok !== false && (
-        <p className="text-[11px] text-muted-foreground">没有找到匹配的表或列。</p>
-      )}
-      {payload?.truncated && <Badge variant="warning">结果已截断</Badge>}
-    </div>
-  );
-}
-
 function ListDetail({ payload, call }: { payload: ListPayload | null; call: ToolCallView }) {
   if (!payload) {
     return call.error ? <p className="font-mono text-[11px] text-destructive">{call.error}</p> : null;
@@ -288,15 +211,12 @@ function ListDetail({ payload, call }: { payload: ListPayload | null; call: Tool
   );
 }
 
-/** Specialized body for db_list_connections / db_describe / db_query. */
+/** Specialized body for db_list_connections / db_query. */
 export function DbToolDetail({ call }: { call: ToolCallView }) {
   const payload = parseDbToolResult(call.result);
   const args = (call.args ?? {}) as DbQueryArgs;
   if (call.name === "db_list_connections") {
     return <ListDetail payload={Array.isArray(payload) ? (payload as ListPayload) : null} call={call} />;
-  }
-  if (call.name === "db_describe") {
-    return <DescribeDetail payload={payload as DescribePayload | null} call={call} args={args} />;
   }
   return <QueryDetail payload={payload as QueryPayload | null} call={call} args={args} />;
 }

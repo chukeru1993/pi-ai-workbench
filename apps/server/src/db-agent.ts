@@ -93,20 +93,6 @@ export function createDbToolDeps(context: DbAgentContext): DbToolDeps {
         databaseName: connection.databaseName,
         environment: "test" as const,
       })),
-    describe: async (connectionId, schema, table) => {
-      const connection = resolveConnection(connectionId);
-      if (!connection) {
-        return { ok: false, code: "NOT_ALLOWED", message: "该能力未授权此数据库连接" };
-      }
-      if (!connection.enabled) {
-        return { ok: false, code: "NOT_ALLOWED", message: "数据库连接已停用" };
-      }
-      try {
-        return await gateway.describe(connectionConfig(connection), schema, table);
-      } catch {
-        return { ok: false, code: "DB_ERROR", message: "连接密码无法解密，请重新录入" };
-      }
-    },
     query: async (connectionId, sql, maxRows) => {
       const startedAt = Date.now();
       const connection = resolveConnection(connectionId);

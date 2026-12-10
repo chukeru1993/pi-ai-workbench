@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { createDatabase, Repository, type WorkbenchDatabase } from "@workbench/database";
 import type {
   DbConnectionConfig,
-  DbDescribeOutcome,
   DbGatewayApi,
   DbQueryOutcome,
   DbTestResult,
@@ -29,10 +28,6 @@ class FakeGateway implements DbGatewayApi {
 
   async testConnection(): Promise<DbTestResult> {
     return { ok: true, durationMs: 1, version: "test", database: "test", message: null };
-  }
-
-  async describe(): Promise<DbDescribeOutcome> {
-    return { ok: true, tables: [], columns: [], truncated: false };
   }
 
   async query(config: DbConnectionConfig, _sql: string, maxRows: number): Promise<DbQueryOutcome> {

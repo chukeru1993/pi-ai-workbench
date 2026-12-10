@@ -224,8 +224,9 @@ export default function AdminDatabasesPage() {
   };
 
   return (
-    <div className="mx-auto grid w-full max-w-[1600px] gap-5">
+    <div className="mx-auto grid w-full max-w-[1600px] gap-5 lg:flex lg:h-[calc(100dvh-6rem)] lg:min-h-0 lg:flex-col">
       <PageHeader
+        className="shrink-0"
         title="数据库连接"
         description="维护 Agent 可访问的业务测试库。仅支持测试环境，连接账号应为只读；密码加密存储，不会回显。"
         actions={
@@ -239,7 +240,7 @@ export default function AdminDatabasesPage() {
         }
       />
 
-      <Card className="p-2 sm:p-4">
+      <Card className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2 sm:p-4">
         {connectionsQuery.isLoading ? (
           <div className="grid gap-2">
             {[0, 1, 2].map((key) => (
