@@ -334,7 +334,7 @@ function prepareServerDependencies() {
 
   log("copying server runtime");
   cpSync(modules, join(appDir, "node_modules"), { recursive: true });
-  for (const name of ["shared", "database", "extensions", "agent-runtime"]) {
+  for (const name of ["shared", "database", "extensions", "agent-runtime", "db-gateway"]) {
     const source = join(root, "packages", name);
     const dest = join(appDir, "node_modules", "@workbench", name);
     mkdirSync(dest, { recursive: true });
@@ -411,6 +411,7 @@ function assertPackageShape() {
   assertPosition(existsSync(join(appDir, "apps/server/dist/index.js")), "server dist missing");
   assertPosition(existsSync(join(appDir, "apps/web/server.js")), "web server missing");
   assertPosition(existsSync(join(appDir, "node_modules/@workbench/agent-runtime/dist/index.js")), "workspace packages missing");
+  assertPosition(existsSync(join(appDir, "node_modules/@workbench/db-gateway/dist/index.js")), "db-gateway package missing");
   assertPosition(existsSync(join(stageDir, "node/node.exe")), "Node runtime missing");
   assertPosition(!existsSync(join(stageDir, "node/node_modules")), "node runtime must not contain npm modules");
   assertPosition(existsSync(join(stageDir, "UPGRADE.txt")), "UPGRADE.txt missing");

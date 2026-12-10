@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.1] - 2026-12-10
+
+### Fixed
+
+- **Windows 离线包缺少 db-gateway**：`scripts/package-windows.mjs` 现在会把 `@workbench/db-gateway` 复制到包内 `node_modules`，并在打包形状检查中验证其 `dist/index.js`，修复 GitHub Actions smoke test 的 `ERR_MODULE_NOT_FOUND`。
+
 ## [0.7.0] - 2026-12-10
 
 ### Added
