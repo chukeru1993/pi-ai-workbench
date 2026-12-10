@@ -1457,8 +1457,8 @@ export class Repository {
     if (filters.connectionId) conditions.push(eq(dbQueryAudits.connectionId, filters.connectionId));
     if (filters.userId) conditions.push(eq(dbQueryAudits.userId, filters.userId));
     if (filters.status) conditions.push(eq(dbQueryAudits.status, filters.status));
-    if (filters.from) conditions.push(gte(sql`substr(${dbQueryAudits.createdAt}, 1, 10)`, filters.from));
-    if (filters.to) conditions.push(lte(sql`substr(${dbQueryAudits.createdAt}, 1, 10)`, filters.to));
+    if (filters.from) conditions.push(gte(sql`date(${dbQueryAudits.createdAt}, 'localtime')`, filters.from));
+    if (filters.to) conditions.push(lte(sql`date(${dbQueryAudits.createdAt}, 'localtime')`, filters.to));
     const where = and(...conditions);
     const limit = Math.min(Math.max(filters.limit ?? 30, 1), 200);
     const offset = Math.max(filters.offset ?? 0, 0);
@@ -1523,8 +1523,9 @@ export class Repository {
   }
 
   /**
-   * Filtered audit query for the admin audit page (M5). Dates compare the local
-   * date prefix of `created_at` (`YYYY-MM-DD`), matching how logs are written.
+   * Filtered audit query for the admin audit page (M5). `created_at` is stored
+   * as UTC ISO, so date filters compare the local date (SQLite `localtime`),
+   * matching what the UI displays.
    */
   queryAuditLogs(
     workspaceId: string,
@@ -1542,8 +1543,8 @@ export class Repository {
     if (filters.userId) conditions.push(eq(auditLogs.userId, filters.userId));
     if (filters.action) conditions.push(like(auditLogs.action, `${filters.action}%`));
     if (filters.resourceType) conditions.push(eq(auditLogs.resourceType, filters.resourceType));
-    if (filters.from) conditions.push(gte(sql`substr(${auditLogs.createdAt}, 1, 10)`, filters.from));
-    if (filters.to) conditions.push(lte(sql`substr(${auditLogs.createdAt}, 1, 10)`, filters.to));
+    if (filters.from) conditions.push(gte(sql`date(${auditLogs.createdAt}, 'localtime')`, filters.from));
+    if (filters.to) conditions.push(lte(sql`date(${auditLogs.createdAt}, 'localtime')`, filters.to));
     const where = and(...conditions);
     const limit = Math.min(Math.max(filters.limit ?? 50, 1), 200);
     const offset = Math.max(filters.offset ?? 0, 0);

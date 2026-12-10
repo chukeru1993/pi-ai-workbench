@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Loader2, Search } from "lucide-react";
 import { apiClient, type AuditQueryResult } from "../../../lib/api";
+import { formatDateTime } from "../../../lib/format";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import { Card } from "../../../components/ui/card";
@@ -181,7 +182,7 @@ export default function AdminAuditPage() {
                 {result.items.map((item) => (
                   <tr key={item.id} className="border-t border-border">
                     <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
-                      {item.createdAt.replace("T", " ").slice(0, 19)}
+                      {formatDateTime(item.createdAt)}
                     </td>
                     <td className="px-3 py-2">{item.userId ?? "—"}</td>
                     <td className="px-3 py-2">

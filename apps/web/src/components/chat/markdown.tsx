@@ -16,16 +16,46 @@ function nodeToText(node: ReactNode): string {
   return "";
 }
 
+/** 非 secure context（如 http://局域网IP）下 navigator.clipboard 不可用，降级用 textarea + execCommand 复制。 */
+function copyViaTextarea(text: string): boolean {
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.left = "-9999px";
+  textarea.style.top = "0";
+  document.body.appendChild(textarea);
+  textarea.select();
+  textarea.setSelectionRange(0, text.length);
+  let ok = false;
+  try {
+    ok = document.execCommand("copy");
+  } catch {
+    ok = false;
+  }
+  document.body.removeChild(textarea);
+  return ok;
+}
+
 function CopyButton({ text, className }: { text: string; className?: string }) {
   const [copied, setCopied] = useState(false);
 
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
+    let ok = false;
+    if (window.isSecureContext && navigator.clipboard) {
+      try {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      } catch {
+        ok = false;
+      }
+    }
+    if (!ok) ok = copyViaTextarea(text);
+    if (ok) {
       setCopied(true);
       toast.success("已复制");
       window.setTimeout(() => setCopied(false), 1500);
-    } catch {
+    } else {
       toast.error("复制失败，请手动选择文本");
     }
   };

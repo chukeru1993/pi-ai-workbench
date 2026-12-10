@@ -1,5 +1,53 @@
 # Changelog
 
+## [0.8.3] - 2026-12-10
+
+### Fixed
+
+- **局域网 HTTP 下复制代码失败**：`navigator.clipboard` 仅在 secure context（HTTPS/localhost）可用，非安全环境降级为 `textarea + document.execCommand("copy")`，其他客户端通过 `http://IP` 访问时复制不再报「复制失败」。
+- **审计时间时区错误**：`/admin/audit` 不再直接截断 UTC 字符串展示，统一按本地时区格式化；审计与数据库查询审计的日期筛选改为 `date(created_at, 'localtime')`，与界面展示的本地日期一致。
+- **方案沉淀解析不稳定**：草稿解析兼容模型输出 json 围栏或无语言围栏（SQL 等非 JSON 块自动跳过），并从最后往前取最新有效草稿；点击「沉淀方案」先清除上一次遗留错误，回复匹配改为锚定本次触发消息，修复上次失败后再次点击静默不弹框的问题。
+
+### Changed
+
+- **能力编辑弹窗布局**：加宽至 1100px，宽屏改为「基础信息 / 绑定 Agent Profile」两栏；一句话描述改为多行输入；系统提示词移入左栏；工具与 Skills 显示已选数量，Skills 与数据库连接在区块内滚动，左侧输入框自适应撑满高度。
+
+### Docs
+
+- 补齐 CHANGELOG 遗漏的 0.8.0、0.8.1、0.8.2 记录。
+
+## [0.8.2] - 2026-12-10
+
+### Changed
+
+- **审核页编辑按钮顺序与样式**：「编辑正文」移到「下架 / 重新发布」之后，与「编辑内容」同一位置，切换条目不再跳位；两个编辑按钮统一 outline 样式 + Pencil 图标，仅文案区分。
+
+## [0.8.1] - 2026-12-10
+
+### Changed
+
+- **审核页编辑入口位置**：「编辑正文」按钮移至详情头部动作区，与「确认仍有效」「下架」并列，底部只保留一行说明文字。
+
+### Fixed
+
+- **编辑器预览图片解析**：`MarkdownEditor` 新增 `resolveImageSrc`，经 `previewOptions.urlTransform` 把 `img/xx.png` 改写为 `/api/knowledge/<id>/images/xx.png`，其余 URL 仍走协议白名单。
+
+## [0.8.0] - 2026-12-10
+
+### Added
+
+- **导入条目整篇 MD 编辑**：新增 `GET|PUT /api/admin/playbooks/:id/source`（整篇 Markdown 编辑，校验失败逐条返回且不落库，保存后 FTS 触发器重建索引）与 `POST .../images`（补图）；审核页新增 `KnowledgeEditorDialog`（整篇编辑 + 添加图片 + 错误清单），替换「不支持编辑正文…重导」提示。
+- **共享知识 Markdown 解析器**：`packages/shared/knowledge-md.ts` 下沉解析/序列化/校验（`parseKnowledgeEntry` / `renderKnowledgeMd` / `validateKnowledge`），导入器与服务端共用同一套语法，真实 34 条导入条目 round-trip 34/34 零漂移。
+
+### Changed
+
+- **导入器只插不覆**：`insertImportedPlaybook` 同 id 已存在时返回 skipped，显示「已存在(跳过)」，重跑同一目录是安全空操作；导入后的修订统一走后台编辑器，归档目录只作留档。
+- **repository**：`updatePlaybook` 支持回写 `bodyMd` / `type` / `images` / `source` / `confidence`。
+
+### Docs
+
+- architecture.md 新增「导入条目编辑（v0.8.0）」；知识库导入格式规范同步更新导入与修订流程。
+
 ## [0.7.1] - 2026-12-10
 
 ### Fixed

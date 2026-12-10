@@ -42,25 +42,42 @@ function evidenceKind(mimeType: string): "image" | "text" | "other" {
   return "other";
 }
 
+function parsePlaybook(parsed: unknown): PlaybookInput | null {
+  if (!parsed || typeof parsed !== "object") return null;
+  const record = parsed as Record<string, unknown>;
+  if (typeof record.title !== "string" || !record.title.trim()) return null;
+  return {
+    title: record.title,
+    symptom: typeof record.symptom === "string" ? record.symptom : null,
+    scope: typeof record.scope === "string" ? record.scope : null,
+    rootCause: typeof record.rootCause === "string" ? record.rootCause : null,
+    steps: Array.isArray(record.steps) ? record.steps.map(String) : [],
+    solution: typeof record.solution === "string" ? record.solution : null,
+    commands: typeof record.commands === "string" ? record.commands : null,
+    notes: typeof record.notes === "string" ? record.notes : null,
+  };
+}
+
 function extractPlaybook(text: string): PlaybookInput | null {
-  const block = text.match(/```playbook\s*([\s\S]*?)```/);
-  if (!block) return null;
-  try {
-    const parsed = JSON.parse(block[1]) as Record<string, unknown>;
-    if (typeof parsed.title !== "string" || !parsed.title.trim()) return null;
-    return {
-      title: parsed.title,
-      symptom: typeof parsed.symptom === "string" ? parsed.symptom : null,
-      scope: typeof parsed.scope === "string" ? parsed.scope : null,
-      rootCause: typeof parsed.rootCause === "string" ? parsed.rootCause : null,
-      steps: Array.isArray(parsed.steps) ? parsed.steps.map(String) : [],
-      solution: typeof parsed.solution === "string" ? parsed.solution : null,
-      commands: typeof parsed.commands === "string" ? parsed.commands : null,
-      notes: typeof parsed.notes === "string" ? parsed.notes : null,
-    };
-  } catch {
-    return null;
+  // 模型偶尔不按 skill 约定使用 ```playbook 围栏（会退化成 ```json 或无语言块），
+  // 因此对任意围栏都尝试 JSON 解析；优先 playbook 块，且从后往前找最新草稿。
+  const blocks = [...text.matchAll(/```([^\n`]*)\s*([\s\S]*?)```/g)].map((match) => ({
+    lang: match[1].trim().toLowerCase(),
+    body: match[2],
+  }));
+  const ordered = [
+    ...blocks.filter(({ lang }) => lang === "playbook").reverse(),
+    ...blocks.filter(({ lang }) => lang !== "playbook").reverse(),
+  ];
+  for (const { body } of ordered) {
+    try {
+      const playbook = parsePlaybook(JSON.parse(body));
+      if (playbook) return playbook;
+    } catch {
+      // 非 JSON 围栏（如 SQL）直接跳过
+    }
   }
+  return null;
 }
 
 export default function ChatPage() {
@@ -87,7 +104,6 @@ function ChatRoom() {
   const [problemText, setProblemText] = useState("");
   const [keyMessages, setKeyMessages] = useState<KnowledgeEvidenceMessage[]>([]);
   const distillRef = useRef(false);
-  const distillStartedAtRef = useRef(0);
 
   const sessionQuery = useQuery({
     queryKey: queryKeys.session(sessionId),
@@ -162,18 +178,30 @@ function ChatRoom() {
   useEffect(() => {
     if (!distillRef.current || running) return;
     if (error) {
+      // 仅当本次沉淀请求自身失败时才放弃；点击时会先清掉旧错误，
+      // 避免上一次的解析错误把本次请求静默取消。
       distillRef.current = false;
       return;
     }
-    const candidate = [...messages]
-      .reverse()
-      .find(
-        (message) =>
-          message.role === "assistant" && new Date(message.timestamp).getTime() >= distillStartedAtRef.current,
-      );
-    if (!candidate) return;
+    // 锚定本次发送的触发消息，而不是比较时间戳（客户端与服务器时钟可能有偏差）。
+    let triggerIndex = -1;
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index];
+      if (message.role === "user" && message.content === DISTILL_TRIGGER) {
+        triggerIndex = index;
+        break;
+      }
+    }
+    if (triggerIndex < 0) return;
+    const replies = messages.slice(triggerIndex + 1).filter((message) => message.role === "assistant");
+    if (replies.length === 0) return;
     distillRef.current = false;
-    const playbook = extractPlaybook(candidate.content);
+    // 从最后一条回复往前找，避免模型把草稿和结尾说明拆成多条消息。
+    let playbook: PlaybookInput | null = null;
+    for (let index = replies.length - 1; index >= 0; index -= 1) {
+      playbook = extractPlaybook(replies[index].content);
+      if (playbook) break;
+    }
     if (playbook) void openDraft(playbook);
     else reportError("未解析到方案草稿，请确认当前能力已挂载 playbook-distill Skill。");
   }, [running, messages, error, openDraft, reportError]);
@@ -243,7 +271,8 @@ function ChatRoom() {
   };
 
   const startDistill = () => {
-    distillStartedAtRef.current = Date.now();
+    // 清掉上一次遗留的错误提示，否则 effect 会误以为是本次请求失败而直接取消。
+    dismissError();
     distillRef.current = true;
     handleSend(DISTILL_TRIGGER);
   };

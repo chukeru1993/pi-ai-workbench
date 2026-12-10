@@ -199,13 +199,14 @@ export default function AdminCapabilitiesPage() {
 
       {editing && (
         <Dialog open onOpenChange={(open) => !open && setEditing(null)}>
-          <DialogContent className="max-w-3xl">
+          <DialogContent className="max-w-[1100px]">
             <DialogHeader>
               <DialogTitle>{editing.id ? "编辑能力" : "新建能力"}</DialogTitle>
             </DialogHeader>
-            <form className="grid gap-4" onSubmit={save}>
+            <form className="grid gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]" onSubmit={save}>
 
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[2fr_80px_1fr_100px]">
+            <fieldset className="flex h-full min-w-0 flex-col gap-3 rounded-lg border border-border p-4">
+              <legend className="px-1 text-xs text-muted-foreground">基础信息</legend>
               <div className="grid gap-1.5">
                 <Label htmlFor="cap-name">名称</Label>
                 <Input
@@ -215,71 +216,84 @@ export default function AdminCapabilitiesPage() {
                   required
                 />
               </div>
+              <div className="grid grid-cols-[80px_minmax(0,1fr)_90px] gap-3">
+                <div className="grid min-w-0 gap-1.5">
+                  <Label htmlFor="cap-icon">图标</Label>
+                  <Input
+                    id="cap-icon"
+                    value={editing.form.icon}
+                    onChange={(event) => patchForm({ icon: event.target.value })}
+                  />
+                </div>
+                <div className="grid min-w-0 gap-1.5">
+                  <Label htmlFor="cap-category">分类</Label>
+                  <Combobox
+                    id="cap-category"
+                    value={editing.form.category}
+                    onChange={(value) => patchForm({ category: value })}
+                    allowClear
+                    clearLabel="未分类"
+                    options={[...new Set([...CATEGORY_OPTIONS, ...(editing.form.category ? [editing.form.category] : [])])].map(
+                      (category) => ({ value: category, label: category }),
+                    )}
+                  />
+                </div>
+                <div className="grid min-w-0 gap-1.5">
+                  <Label htmlFor="cap-sort">排序</Label>
+                  <Input
+                    id="cap-sort"
+                    type="number"
+                    value={editing.form.sortOrder}
+                    onChange={(event) => patchForm({ sortOrder: Number(event.target.value) })}
+                  />
+                </div>
+              </div>
+
               <div className="grid gap-1.5">
-                <Label htmlFor="cap-icon">图标</Label>
-                <Input
-                  id="cap-icon"
-                  value={editing.form.icon}
-                  onChange={(event) => patchForm({ icon: event.target.value })}
+                <Label htmlFor="cap-description">一句话描述</Label>
+                <Textarea
+                  id="cap-description"
+                  className="min-h-16"
+                  value={editing.form.description}
+                  onChange={(event) => patchForm({ description: event.target.value })}
                 />
               </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="cap-category">分类</Label>
-                <Combobox
-                  id="cap-category"
-                  value={editing.form.category}
-                  onChange={(value) => patchForm({ category: value })}
-                  allowClear
-                  clearLabel="未分类"
-                  options={[...new Set([...CATEGORY_OPTIONS, ...(editing.form.category ? [editing.form.category] : [])])].map(
-                    (category) => ({ value: category, label: category }),
-                  )}
+
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <Label htmlFor="cap-intro">开场引导语（成员进入对话时展示）</Label>
+                <Textarea
+                  id="cap-intro"
+                  className="min-h-24 flex-1"
+                  value={editing.form.intro}
+                  onChange={(event) => patchForm({ intro: event.target.value })}
                 />
               </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="cap-sort">排序</Label>
-                <Input
-                  id="cap-sort"
-                  type="number"
-                  value={editing.form.sortOrder}
-                  onChange={(event) => patchForm({ sortOrder: Number(event.target.value) })}
+
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <Label htmlFor="cap-examples">示例问题（每行一条，点击填入输入框）</Label>
+                <Textarea
+                  id="cap-examples"
+                  className="min-h-24 flex-1"
+                  value={editing.form.examples}
+                  onChange={(event) => patchForm({ examples: event.target.value })}
                 />
               </div>
-            </div>
 
-            <div className="grid gap-1.5">
-              <Label htmlFor="cap-description">一句话描述</Label>
-              <Input
-                id="cap-description"
-                value={editing.form.description}
-                onChange={(event) => patchForm({ description: event.target.value })}
-              />
-            </div>
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <Label htmlFor="cap-prompt">系统提示词（追加到 Pi 基础提示词之后）</Label>
+                <Textarea
+                  id="cap-prompt"
+                  className="min-h-24 flex-1"
+                  value={editing.form.systemPrompt}
+                  onChange={(event) => patchForm({ systemPrompt: event.target.value })}
+                />
+              </div>
+            </fieldset>
 
-            <div className="grid gap-1.5">
-              <Label htmlFor="cap-intro">开场引导语（成员进入对话时展示）</Label>
-              <Textarea
-                id="cap-intro"
-                className="min-h-16"
-                value={editing.form.intro}
-                onChange={(event) => patchForm({ intro: event.target.value })}
-              />
-            </div>
-
-            <div className="grid gap-1.5">
-              <Label htmlFor="cap-examples">示例问题（每行一条，点击填入输入框）</Label>
-              <Textarea
-                id="cap-examples"
-                className="min-h-16"
-                value={editing.form.examples}
-                onChange={(event) => patchForm({ examples: event.target.value })}
-              />
-            </div>
-
-            <fieldset className="grid gap-3 rounded-lg border border-border p-4">
+            <fieldset className="grid min-w-0 content-start gap-3 rounded-lg border border-border p-4">
               <legend className="px-1 text-xs text-muted-foreground">绑定 Agent Profile</legend>
               <div className="grid gap-3 sm:grid-cols-2">
-                <div className="grid gap-1.5">
+                <div className="grid min-w-0 gap-1.5">
                   <Label htmlFor="cap-provider">模型 provider（留空用全局）</Label>
                   <Input
                     id="cap-provider"
@@ -288,7 +302,7 @@ export default function AdminCapabilitiesPage() {
                     placeholder="deepseek"
                   />
                 </div>
-                <div className="grid gap-1.5">
+                <div className="grid min-w-0 gap-1.5">
                   <Label htmlFor="cap-model">模型 id（留空用全局）</Label>
                   <Input
                     id="cap-model"
@@ -300,7 +314,9 @@ export default function AdminCapabilitiesPage() {
               </div>
 
               <div className="grid gap-2">
-                <span className="text-xs font-medium text-muted-foreground">工具白名单</span>
+                <span className="text-xs font-medium text-muted-foreground">
+                  工具白名单<span className="ml-2 font-normal">已选 {editing.form.tools.length} 项</span>
+                </span>
                 <ToolPicker
                   tools={toolCatalog}
                   value={editing.form.tools}
@@ -317,7 +333,7 @@ export default function AdminCapabilitiesPage() {
                     暂无启用的连接，请先到「数据库连接」添加。
                   </span>
                 ) : (
-                  <div className="grid gap-1.5">
+                  <div className="grid max-h-40 gap-1.5 overflow-y-auto pr-1">
                     {dbConnections.map((connection) => (
                       <label
                         key={connection.id}
@@ -343,26 +359,23 @@ export default function AdminCapabilitiesPage() {
               </div>
 
               <div className="grid gap-2">
-                <span className="text-xs font-medium text-muted-foreground">Skills 白名单（发布时校验存在性）</span>
-                <SkillPicker
-                  skills={skills}
-                  value={editing.form.skills}
-                  onChange={(next) => patchForm({ skills: next })}
-                />
-              </div>
-
-              <div className="grid gap-1.5">
-                <Label htmlFor="cap-prompt">系统提示词（追加到 Pi 基础提示词之后）</Label>
-                <Textarea
-                  id="cap-prompt"
-                  className="min-h-20"
-                  value={editing.form.systemPrompt}
-                  onChange={(event) => patchForm({ systemPrompt: event.target.value })}
-                />
+                <span className="text-xs font-medium text-muted-foreground">
+                  Skills 白名单（发布时校验存在性）
+                  <span className="ml-2 font-normal">
+                    已选 {editing.form.skills.length} / 共 {skills.length}
+                  </span>
+                </span>
+                <div className="max-h-64 overflow-y-auto pr-1">
+                  <SkillPicker
+                    skills={skills}
+                    value={editing.form.skills}
+                    onChange={(next) => patchForm({ skills: next })}
+                  />
+                </div>
               </div>
             </fieldset>
 
-            <div className="flex gap-2">
+            <div className="flex gap-2 lg:col-span-2">
               <Button type="submit" disabled={saveMutation.isPending}>
                 {saveMutation.isPending ? "保存中…" : "保存"}
               </Button>
