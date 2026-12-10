@@ -543,6 +543,12 @@ export default function AdminPlaybooksPage() {
                         </Button>
                       </>
                     )}
+                    {selected.origin === "dingtalk" && selected.bodyMd && (
+                      <Button size="sm" variant="outline" onClick={() => setEditorOpen(true)}>
+                        <FilePenLine />
+                        编辑正文
+                      </Button>
+                    )}
                     {selected.status === "published" && (
                       <>
                         <Button
@@ -731,15 +737,9 @@ export default function AdminPlaybooksPage() {
                   </div>
 
                   {selected.origin === "dingtalk" && (
-                    <div className="mt-3 flex flex-wrap items-center gap-2">
-                      <Button size="sm" variant="outline" onClick={() => setEditorOpen(true)}>
-                        <FilePenLine className="size-3.5" />
-                        编辑正文
-                      </Button>
-                      <span className="text-[11px] text-muted-foreground">
-                        整篇 Markdown 编辑：保存后正文与检索索引一并更新，图片可随正文补传。元数据由 AI 生成，建议核对后勾选「已校对」。
-                      </span>
-                    </div>
+                    <p className="mt-3 text-[11px] text-muted-foreground">
+                      该条目由钉钉文档导入：正文用右上「编辑正文」整篇修改，保存后检索索引一并更新；元数据建议核对后勾选「已校对」。
+                    </p>
                   )}
               </Card>
               </>

@@ -9,6 +9,8 @@ import { cn } from "../../lib/utils.ts";
 interface Props {
   value: string;
   onChange: (value: string) => void;
+  /** 预览里的相对图片地址（如 img/01-1.png）解析成可访问 URL。 */
+  resolveImageSrc?: (src: string) => string;
   height?: number;
   placeholder?: string;
   disabled?: boolean;
@@ -19,6 +21,7 @@ interface Props {
 export function MarkdownEditor({
   value,
   onChange,
+  resolveImageSrc,
   height = 480,
   placeholder,
   disabled = false,
@@ -33,7 +36,15 @@ export function MarkdownEditor({
         preview="live"
         visibleDragbar={false}
         textareaProps={{ placeholder, disabled }}
-        previewOptions={{ remarkPlugins: [remarkFrontmatter] }}
+        previewOptions={{
+          remarkPlugins: [remarkFrontmatter],
+          // v5 的预览用 urlTransform 改写地址；只改写相对图片，其余保持原样（含协议白名单）。
+          urlTransform: (url: string, key: string) => {
+            if (resolveImageSrc && key === "src" && url.startsWith("img/")) return resolveImageSrc(url);
+            if (/^(https?:|mailto:|#|\/)/.test(url)) return url;
+            return url.startsWith("img/") || !url.includes(":") ? url : "";
+          },
+        }}
       />
     </div>
   );

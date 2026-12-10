@@ -108,7 +108,15 @@ export function KnowledgeEditorDialog({ playbookId, title, open, onOpenChange, o
             读取失败：{sourceQuery.error instanceof Error ? sourceQuery.error.message : String(sourceQuery.error)}
           </p>
         ) : (
-          <MarkdownEditor value={draft} onChange={setDraft} height={560} disabled={busy} />
+          <MarkdownEditor
+            value={draft}
+            onChange={setDraft}
+            height={560}
+            disabled={busy}
+            resolveImageSrc={(src) =>
+              src.startsWith("img/") ? apiClient.knowledgeImageUrl(playbookId, src.slice(4)) : src
+            }
+          />
         )}
 
         {error && (
